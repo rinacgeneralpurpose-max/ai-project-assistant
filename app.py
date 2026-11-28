@@ -7,7 +7,7 @@ from dashboard_readonly import dashboard, activity_history
 from update_preview import preview_update
 from approval_readonly import create_review, validate_approval
 from operations_readonly import list_operations, operation_detail
-from activity_auth import enabled as activity_enabled, verify_google_token, require_role, IdentityDenied
+from activity_auth import enabled as activity_enabled, verify_google_token, verify_google_subject, require_role, IdentityDenied
 from activity_workflow import ActivityWorkflow, write_enabled, WorkflowDisabled
 from activity_store import ActivityConflict, ActivityMissing, ActivityForbidden
 from activity_sheets import SheetConflict, SheetConfigurationError
@@ -220,13 +220,34 @@ def operation_detail_api(operation_id):
 # This does not use the legacy shared PROJECT_API_KEY as write authorization.
 @app.get("/api/activity/config")
 def activity_config_api():
+    # The OAuth client ID is public; database URLs, OIDC tokens and allowlist
+    # membership are not. Readiness flags contain no secret values.
     return _api_response({
         "status": "ok",
         "enabled": activity_enabled(),
         "sheets_writes_enabled": write_enabled(),
-        "google_client_id": os.environ.get("ACTIVITY_GOOGLE_CLIENT_ID", "")
-            if activity_enabled() else "",
+        "google_client_id": os.environ.get("ACTIVITY_GOOGLE_CLIENT_ID", ""),
+        "database_configured": bool(os.environ.get("ACTIVITY_DATABASE_URL")),
+        "requester_allowlist_configured": bool(os.environ.get(
+            "ACTIVITY_REQUESTER_SUBJECTS", "").strip()),
+        "reviewer_allowlist_configured": bool(os.environ.get(
+            "ACTIVITY_REVIEWER_SUBJECTS", "").strip()),
     })
+
+
+@app.get("/api/activity/identity")
+def activity_identity_enrollment_api():
+    # Enrollment-only endpoint: verifies the caller's Google ID token and
+    # returns just its subject. Never grants roles or activity DB access.
+    authorization = request.headers.get("Authorization", "")
+    if not authorization.startswith("Bearer ") or len(authorization) > 12007:
+        return _api_response({"status": "forbidden"}), 403
+    try:
+        subject = verify_google_subject(authorization[7:])
+    except IdentityDenied:
+        return _api_response({"status": "forbidden"}), 403
+    return _api_response({"status": "verified", "subject": subject})
+
 
 
 def _activity_identity(role=None):
