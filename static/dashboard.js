@@ -90,7 +90,7 @@
       const data = await get("/api/projects?limit=50&offset=" + offset, token);
       if (gen !== generation || loadId !== projectLoadGeneration) return;
       if (!Array.isArray(data.projects) || !Number.isSafeInteger(data.total) ||
-          data.total < offset || data.projects.length > 50 ||
+          data.total < offset + data.projects.length || data.projects.length > 50 ||
           data.projects.some(p => !p || typeof p !== "object" || Array.isArray(p)) ||
           (data.projects.length === 0 && offset < data.total)) throw new Error("Invalid projects response");
       // The page request uses a fixed offset; never advance it from a filtered view.
@@ -121,6 +121,19 @@
   function validActivities(d) {
     return d && Array.isArray(d.activities) && d.activities.length <= 20 &&
       Number.isSafeInteger(d.total) && d.total >= d.activities.length;
+  }
+  function validProjectActivities(d, id, limit, offset) {
+    return d && Array.isArray(d.activities) && d.activities.length <= limit &&
+      Number.isSafeInteger(d.total) && d.total >= offset + d.activities.length &&
+      (d.activities.length > 0 || offset >= d.total) &&
+      d.activities.every(x => x && typeof x === "object" && !Array.isArray(x) &&
+        String(x["Project ID"] ?? "").trim() === id);
+  }
+  function validProjectOperations(d, id) {
+    return d && d.writes_enabled === false && Array.isArray(d.operations) &&
+      d.operations.length <= 50 && d.operations.every(x =>
+        x && typeof x === "object" && typeof x.operation_id === "string" &&
+        x.operation_id.length > 0 && String(x.project_id) === id);
   }
   function validOperations(d) {
     return d && d.writes_enabled === false && Array.isArray(d.operations) &&
@@ -235,14 +248,18 @@
       const data = await get("/api/operations/" + encodeURIComponent(operation.operation_id), token);
       if (!current()) return;
       if (data.writes_enabled !== false || data.operation_id !== operation.operation_id ||
-          String(data.project_id) !== String(operation.project_id)) {
+          String(data.project_id) !== String(operation.project_id) ||
+          !Array.isArray(data.audit_events) || data.audit_events.length > 100 ||
+          data.audit_events.some(e => !e || typeof e !== "object" || Array.isArray(e)) ||
+          (data.recovery_review != null && (typeof data.recovery_review !== "object" ||
+            Array.isArray(data.recovery_review)))) {
         throw new Error("Operation identity mismatch");
       }
       for (const [label, value] of [
         ["Operation ID", data.operation_id], ["Project ID", data.project_id],
         ["State", data.state], ["Recovery required", data.recovery_required ? "Yes" : "No"]
       ]) addDetail(summary, label, value);
-      const events = Array.isArray(data.audit_events) ? data.audit_events : [];
+      const events = data.audit_events;
       events.forEach(event => add(eventsList, "li",
         [event.occurred_at, event.event_type].filter(Boolean).join(" | ")));
       if (!events.length) add(eventsList, "li", "No audit events returned");
@@ -306,8 +323,7 @@
     if (gen !== generation || selected !== selectionGeneration) return;
     if (results[0].status === "fulfilled") {
       const data = results[0].value;
-      if (!Array.isArray(data.activities) || !Number.isSafeInteger(data.total) ||
-          data.total < 0 || data.activities.length > 50) {
+      if (!validProjectActivities(data, id, 50, 0)) {
         $("detailStatus").textContent = "Invalid activity response. No history displayed.";
       } else {
       activityTotal = data.total;
@@ -323,8 +339,7 @@
     if (results[1].status === "fulfilled") {
       const data = results[1].value;
       const items = data.operations;
-      if (!Array.isArray(items) || items.length > 50 ||
-          items.some(item => String(item.project_id) !== id)) {
+      if (!validProjectOperations(data, id)) {
         $("projectOperationStatus").textContent = "Invalid operation response. No operations displayed.";
       } else {
         $("projectOperationStatus").textContent = String(items.length) + " operations shown";
@@ -493,8 +508,7 @@
       const data = await get("/api/activities?limit=50&offset=" + offset +
         "&project_id=" + encodeURIComponent(selectedProjectId), key);
       if (gen !== generation || selected !== selectionGeneration) return;
-      if (!Array.isArray(data.activities) || !Number.isSafeInteger(data.total) ||
-          data.total < 0 || data.activities.length > 50 || offset !== activityOffset)
+      if (offset !== activityOffset || !validProjectActivities(data, selectedProjectId, 50, offset))
         throw new Error("Invalid activity page");
       const rows = data.activities;
       rows.forEach(item => add($("projectActivities"), "li",
@@ -502,7 +516,6 @@
           .map(([k,v]) => k + ": " + v).join(" | ")));
       activityOffset = offset + rows.length;
       activityTotal = data.total;
-      if (!rows.length) activityOffset = activityTotal;
       $("detailStatus").textContent = activityOffset + " of " + activityTotal + " activities loaded";
       $("moreProjectActivities").disabled = activityOffset >= activityTotal;
     } catch (_) {
