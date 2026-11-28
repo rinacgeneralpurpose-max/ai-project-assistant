@@ -18,7 +18,13 @@
 <label for="draftAction">Next action</label><textarea id="draftAction" rows="2" maxlength="1000" placeholder="Optional"></textarea>
 <label for="draftDue">Next due date</label><input id="draftDue" type="date">
 <button id="previewDraft" type="button">Validate draft (no save)</button><button id="clearDraft" type="button" class="secondary">Clear draft</button></div>
-<p id="draftStatusMessage" role="status" aria-live="polite"></p><div id="draftPreview" class="preview-output"></div>
+<p id="draftStatusMessage" role="status" aria-live="polite"></p>
+<div class="review-controls">
+<button id="createReview" type="button" disabled>Prepare signed review</button>
+<button id="validateReview" type="button" disabled>Validate approval (no save)</button>
+<button id="discardReview" type="button" class="secondary" disabled>Discard review</button>
+</div>
+<p id="reviewStatus" role="status" aria-live="polite">No signed review prepared. A review does not authorize a database or Sheets write.</p><div id="draftPreview" class="preview-output"></div>
 <h2>Project activity history</h2><p id="detailStatus" role="status" aria-live="polite"></p><ul id="projectActivities"></ul><button id="moreProjectActivities" type="button" class="secondary" disabled>Load more activities</button>
 <h2>Project operations</h2><p id="projectOperationStatus"></p><ul id="projectOperations"></ul>
 </section>
