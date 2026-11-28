@@ -137,11 +137,11 @@
       nextOffset = Math.min(data.total, offset + data.projects.length);
       projectTotal = data.total;
       refreshFilterOptions();
-      renderProjects();
     } finally {
       if (gen === generation && loadId === projectLoadGeneration) {
         projectPageLoading = false;
-        $("more").disabled = loadingAllProjects || nextOffset >= projectTotal;
+        // Both Load more and Load all must reflect the completed request.
+        renderProjects();
       }
     }
   }
