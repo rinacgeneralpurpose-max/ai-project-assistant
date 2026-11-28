@@ -12,6 +12,8 @@
   let activityTotal = 0;
   let signedReview = null;
   let draftRevision = 0;
+  let operationGeneration = 0;
+  let operationRows = [];
   const say = message => { $("message").textContent = message; };
   const add = (parent, tag, value) => {
     const el = document.createElement(tag);
@@ -113,13 +115,112 @@
     });
     if (!(d.activities || []).length) add($("activities"), "li", "No activities reported");
   }
-  function renderOperations(d) {
-    clearList("operations");
-    $("operationMeta").textContent = (d.count ?? 0) + " recent operations";
-    (d.operations || []).forEach(x =>
-      add($("operations"), "li", [x.operation_id, x.project_id, x.state].filter(Boolean).join(" | ")));
-    if (!(d.operations || []).length) add($("operations"), "li", "No operations recorded");
+  function operationLabel(x) {
+    return [x.operation_id, x.project_id, x.state,
+      x.recovery_required ? "RECOVERY REQUIRED" : "",
+      x.recovery_reviewed ? "Recovery reviewed" : ""].filter(Boolean).join(" | ");
   }
+  function appendOperation(parent, operation) {
+    const li = document.createElement("li");
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "operation-open";
+    button.textContent = operationLabel(operation);
+    button.addEventListener("click", () => openOperation(operation));
+    li.appendChild(button);
+    parent.appendChild(li);
+  }
+  function renderOperations(d) {
+    operationRows = Array.isArray(d.operations) ? d.operations : [];
+    $("operationMeta").textContent = operationRows.length + " recent operations (maximum 20)";
+    renderOperationFilter();
+    $("refreshOperations").disabled = !key;
+  }
+  function renderOperationFilter() {
+    clearList("operations");
+    const filter = $("operationFilter").value;
+    const filtered = operationRows.filter(x =>
+      !filter || filter === "recovery" && x.recovery_required ||
+      filter === "reviewed" && x.recovery_reviewed);
+    filtered.forEach(x => appendOperation($("operations"), x));
+    $("operationFilterMeta").textContent = filtered.length + " of " + operationRows.length + " loaded operations shown";
+    if (!filtered.length) add($("operations"), "li", "No matching operations in the latest 20");
+  }
+  function addDetail(dl, label, value) {
+    const wrapper = document.createElement("div");
+    add(wrapper, "dt", label);
+    add(wrapper, "dd", value);
+    dl.appendChild(wrapper);
+  }
+  function closeOperation() {
+    operationGeneration++;
+    $("operationDetailPanel").hidden = true;
+    $("operationSummary").replaceChildren();
+    $("operationRecovery").replaceChildren();
+    clearList("operationEvents");
+    $("operationDetailStatus").textContent = "";
+  }
+  $("closeOperationDetail").addEventListener("click", closeOperation);
+  async function openOperation(operation) {
+    if (!key) return;
+    const project = projects.find(p => String(p["Project ID"]) === String(operation.project_id));
+    if (project && selectedProjectId !== String(operation.project_id)) {
+      await selectProject(project);
+    }
+    if (selectedProjectId !== String(operation.project_id)) {
+      say("Load the matching project page before opening its operation audit.");
+      return;
+    }
+    const gen = generation, sel = selectionGeneration, opGen = ++operationGeneration, token = key;
+    $("operationDetailPanel").hidden = false;
+    $("operationSummary").replaceChildren();
+    $("operationRecovery").replaceChildren();
+    clearList("operationEvents");
+    $("operationDetailStatus").textContent = "Loading authenticated audit trail...";
+    try {
+      const data = await get("/api/operations/" + encodeURIComponent(operation.operation_id), token);
+      if (gen !== generation || sel !== selectionGeneration || opGen !== operationGeneration) return;
+      if (data.writes_enabled !== false || data.operation_id !== operation.operation_id ||
+          String(data.project_id) !== String(operation.project_id)) {
+        throw new Error("Operation identity mismatch");
+      }
+      for (const [label, value] of [
+        ["Operation ID", data.operation_id], ["Project ID", data.project_id],
+        ["State", data.state], ["Recovery required", data.recovery_required ? "Yes" : "No"]
+      ]) addDetail($("operationSummary"), label, value);
+      const events = Array.isArray(data.audit_events) ? data.audit_events : [];
+      events.forEach(event => add($("operationEvents"), "li",
+        [event.occurred_at, event.event_type].filter(Boolean).join(" | ")));
+      if (!events.length) add($("operationEvents"), "li", "No audit events returned");
+      if (data.recovery_review) {
+        addDetail($("operationRecovery"), "Decision", data.recovery_review.decision);
+        addDetail($("operationRecovery"), "Recorded at", data.recovery_review.created_at);
+      } else addDetail($("operationRecovery"), "Review", "No recovery review recorded");
+      $("operationDetailStatus").textContent = "Audit loaded; showing up to 100 events. Read-only.";
+    } catch (_) {
+      if (gen === generation && sel === selectionGeneration && opGen === operationGeneration) {
+        $("operationSummary").replaceChildren();
+        $("operationRecovery").replaceChildren();
+        clearList("operationEvents");
+        $("operationDetailStatus").textContent = "Audit unavailable or inconsistent. No data changed.";
+      }
+    }
+  }
+  $("operationFilter").addEventListener("change", renderOperationFilter);
+  $("refreshOperations").addEventListener("click", async () => {
+    if (!key) return;
+    const gen = generation, token = key;
+    $("refreshOperations").disabled = true;
+    try {
+      const data = await get("/api/operations?limit=20", token);
+      if (gen === generation) renderOperations(data);
+    } catch (_) {
+      if (gen === generation) {
+        $("operationMeta").textContent = "Operation refresh failed.";
+        $("refreshOperations").disabled = false;
+      }
+    }
+  });
   async function selectProject(project) {
     const token = key;
     if (!token) return;
@@ -127,6 +228,7 @@
     const selected = ++selectionGeneration;
     const id = String(project["Project ID"] ?? "").trim();
     selectedProjectId = id;
+    closeOperation();
     clearDraft();
     if (!id) { say("Project ID is missing."); return; }
     $("detailPanel").hidden = false;
@@ -163,13 +265,13 @@
       const data = results[1].value;
       const items = data.operations || [];
       $("projectOperationStatus").textContent = String(items.length) + " operations shown";
-      items.forEach(item => add($("projectOperations"), "li",
-        [item.operation_id, item.state, item.created_at].filter(Boolean).join(" | ")));
+      items.forEach(item => appendOperation($("projectOperations"), item));
     } else $("projectOperationStatus").textContent = "Operations unavailable.";
   }
   $("closeDetail").addEventListener("click", () => {
     selectionGeneration++;
     selectedProjectId = "";
+    closeOperation();
     clearDraft();
     $("detailPanel").hidden = true;
     $("projectDetail").replaceChildren();
@@ -371,6 +473,8 @@
     key = ""; $("apiKey").value = ""; projects = []; nextOffset = 0; projectTotal = 0;
     $("stageFilter").replaceChildren(); $("ownerFilter").replaceChildren();
     $("exportProjects").disabled = true; $("moreProjectActivities").disabled = true;
+    operationRows = []; $("refreshOperations").disabled = true;
+    $("operationFilter").value = ""; $("operationFilterMeta").textContent = "";
     ["projects", "stages", "due", "dueToday", "upcomingActions", "activities", "operations"].forEach(clearList);
     ["total", "overdue", "today", "upcoming"].forEach(id => $(id).textContent = "—");
     $("projectMeta").textContent = ""; $("operationMeta").textContent = "";
