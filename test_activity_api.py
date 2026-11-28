@@ -125,7 +125,9 @@ class ActivityApiTests(unittest.TestCase):
     def test_health_reports_sheets_write_flag_truthfully(self):
         with self.enable():
             self.assertFalse(self.client.get("/health").json["writes_enabled"])
-        with patch.dict(os.environ, {"ACTIVITY_WORKFLOW_ENABLED": "true",
+        from test_activity_workflow_domain import WRITER_TEST_ENV
+        with patch.dict(os.environ, {**WRITER_TEST_ENV,
+                                     "ACTIVITY_WORKFLOW_ENABLED": "true",
                                      "ACTIVITY_SHEETS_WRITE_ENABLED": "true"}):
             self.assertTrue(self.client.get("/health").json["writes_enabled"])
 
