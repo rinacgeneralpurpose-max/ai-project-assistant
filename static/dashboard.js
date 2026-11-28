@@ -18,6 +18,7 @@
   let projectPageLoading = false;
   let activityPageLoading = false;
   let operationsRefreshGeneration = 0;
+  let projectLoadGeneration = 0;
   const say = message => { $("message").textContent = message; };
   const add = (parent, tag, value) => {
     const el = document.createElement(tag);
@@ -83,19 +84,19 @@
   async function loadPage(token, gen) {
     if (projectPageLoading) return;
     projectPageLoading = true;
-    const offset = nextOffset;
+    const offset = nextOffset, loadId = ++projectLoadGeneration;
     $("more").disabled = true;
     try {
       const data = await get("/api/projects?limit=50&offset=" + offset, token);
-      if (gen !== generation) return;
+      if (gen !== generation || loadId !== projectLoadGeneration) return;
       if (!Array.isArray(data.projects) || !Number.isSafeInteger(data.total) ||
           data.total < 0 || data.projects.length > 50) throw new Error("Invalid projects response");
       // The page request uses a fixed offset; never advance it from a filtered view.
       if (offset !== nextOffset) return;
-      const seen = new Set(projects.map(p => String(p["Project ID"] ?? "")));
+      const seen = new Set(projects.map(p => String(p["Project ID"] ?? "").trim()).filter(Boolean));
       for (const item of data.projects) {
-        const id = String(item["Project ID"] ?? "");
-        if (!seen.has(id)) { projects.push(item); seen.add(id); }
+        const id = String(item["Project ID"] ?? "").trim();
+        if (!id || !seen.has(id)) { projects.push(item); if (id) seen.add(id); }
       }
       nextOffset = Math.min(data.total, offset + data.projects.length);
       projectTotal = data.total;
@@ -103,7 +104,7 @@
       refreshFilterOptions();
       renderProjects();
     } finally {
-      if (gen === generation) {
+      if (gen === generation && loadId === projectLoadGeneration) {
         projectPageLoading = false;
         $("more").disabled = nextOffset >= projectTotal;
       }
@@ -246,6 +247,8 @@
     $("refreshOperations").disabled = true;
     try {
       const data = await get("/api/operations?limit=20", token);
+      if (!Array.isArray(data.operations) || data.operations.length > 20)
+        throw new Error("Invalid operation listing");
       if (gen === generation && refresh === operationsRefreshGeneration) renderOperations(data);
     } catch (_) {
       if (gen === generation && refresh === operationsRefreshGeneration) {
@@ -285,20 +288,30 @@
     if (gen !== generation || selected !== selectionGeneration) return;
     if (results[0].status === "fulfilled") {
       const data = results[0].value;
-      activityTotal = Number(data.total) || 0;
-      activityOffset = (data.activities || []).length;
+      if (!Array.isArray(data.activities) || !Number.isSafeInteger(data.total) ||
+          data.total < 0 || data.activities.length > 50) {
+        $("detailStatus").textContent = "Invalid activity response. No history displayed.";
+      } else {
+      activityTotal = data.total;
+      activityOffset = data.activities.length;
       $("detailStatus").textContent = activityOffset + " of " + activityTotal + " activities loaded";
       $("moreProjectActivities").disabled = activityOffset >= activityTotal;
-      (data.activities || []).forEach(item =>
+      data.activities.forEach(item =>
         add($("projectActivities"), "li", Object.entries(item)
           .filter(([,v]) => v != null && String(v).trim())
           .map(([k,v]) => k + ": " + v).join(" | ")));
+      }
     } else $("detailStatus").textContent = "Activity history unavailable.";
     if (results[1].status === "fulfilled") {
       const data = results[1].value;
-      const items = data.operations || [];
-      $("projectOperationStatus").textContent = String(items.length) + " operations shown";
-      items.forEach(item => appendOperation($("projectOperations"), item));
+      const items = data.operations;
+      if (!Array.isArray(items) || items.length > 50 ||
+          items.some(item => String(item.project_id) !== id)) {
+        $("projectOperationStatus").textContent = "Invalid operation response. No operations displayed.";
+      } else {
+        $("projectOperationStatus").textContent = String(items.length) + " operations shown";
+        items.forEach(item => appendOperation($("projectOperations"), item));
+      }
     } else $("projectOperationStatus").textContent = "Operations unavailable.";
   }
   $("closeDetail").addEventListener("click", () => {
@@ -462,14 +475,15 @@
       const data = await get("/api/activities?limit=50&offset=" + offset +
         "&project_id=" + encodeURIComponent(selectedProjectId), key);
       if (gen !== generation || selected !== selectionGeneration) return;
-      if (!Array.isArray(data.activities) || data.activities.length > 50 || offset !== activityOffset)
+      if (!Array.isArray(data.activities) || !Number.isSafeInteger(data.total) ||
+          data.total < 0 || data.activities.length > 50 || offset !== activityOffset)
         throw new Error("Invalid activity page");
       const rows = data.activities;
       rows.forEach(item => add($("projectActivities"), "li",
         Object.entries(item).filter(([,v]) => v != null && String(v).trim())
           .map(([k,v]) => k + ": " + v).join(" | ")));
       activityOffset = offset + rows.length;
-      activityTotal = Number(data.total) || activityTotal;
+      activityTotal = data.total;
       if (!rows.length) activityOffset = activityTotal;
       $("detailStatus").textContent = activityOffset + " of " + activityTotal + " activities loaded";
       $("moreProjectActivities").disabled = activityOffset >= activityTotal;
@@ -518,6 +532,7 @@
     $("exportProjects").disabled = true; $("moreProjectActivities").disabled = true;
     operationRows = []; $("refreshOperations").disabled = true;
     operationsRefreshGeneration++;
+    projectLoadGeneration++;
     projectPageLoading = false; activityPageLoading = false;
     $("operationFilter").value = ""; $("operationFilterMeta").textContent = "";
     ["projects", "stages", "due", "dueToday", "upcomingActions", "activities", "operations"].forEach(clearList);
@@ -554,7 +569,9 @@
     if (gen !== generation) return;
     if (results[1].status === "fulfilled") renderDashboard(results[1].value);
     if (results[2].status === "fulfilled") renderActivities(results[2].value);
-    if (results[3].status === "fulfilled") renderOperations(results[3].value);
+    if (results[3].status === "fulfilled" &&
+        Array.isArray(results[3].value.operations) && results[3].value.operations.length <= 20)
+      renderOperations(results[3].value);
     else { $("operationMeta").textContent = "Operations unavailable; refresh to retry.";
       $("refreshOperations").disabled = false; }
     const failures = ["projects", "dashboard", "activities", "operations"]
