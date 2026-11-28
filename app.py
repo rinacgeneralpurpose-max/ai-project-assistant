@@ -252,6 +252,8 @@ def _activity_payload():
 
 
 def _activity_call(handler):
+    if not activity_enabled() or not os.environ.get("ACTIVITY_DATABASE_URL"):
+        return _api_response({"status": "unavailable"}), 503
     try:
         return _api_response(handler())
     except WorkflowDisabled:
