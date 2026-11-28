@@ -15,6 +15,9 @@
   let operationGeneration = 0;
   let globalOperationGeneration = 0;
   let operationRows = [];
+  let projectPageLoading = false;
+  let activityPageLoading = false;
+  let operationsRefreshGeneration = 0;
   const say = message => { $("message").textContent = message; };
   const add = (parent, tag, value) => {
     const el = document.createElement(tag);
@@ -74,19 +77,37 @@
       tbody.appendChild(tr);
     });
     $("projectMeta").textContent = projects.length + " of " + projectTotal + " loaded; " + visible.length + " shown";
-    $("more").disabled = !key || nextOffset >= projectTotal;
+    $("more").disabled = !key || projectPageLoading || nextOffset >= projectTotal;
     $("exportProjects").disabled = !key || !visible.length;
   }
   async function loadPage(token, gen) {
-    const data = await get("/api/projects?limit=50&offset=" + nextOffset, token);
-    if (gen !== generation) return;
-    if (!Array.isArray(data.projects) || !Number.isInteger(data.total)) throw new Error("Invalid projects response");
-    projects.push(...data.projects);
-    nextOffset += data.projects.length;
-    projectTotal = data.total;
-    if (!data.projects.length) nextOffset = projectTotal;
-    refreshFilterOptions();
-    renderProjects();
+    if (projectPageLoading) return;
+    projectPageLoading = true;
+    const offset = nextOffset;
+    $("more").disabled = true;
+    try {
+      const data = await get("/api/projects?limit=50&offset=" + offset, token);
+      if (gen !== generation) return;
+      if (!Array.isArray(data.projects) || !Number.isSafeInteger(data.total) ||
+          data.total < 0 || data.projects.length > 50) throw new Error("Invalid projects response");
+      // The page request uses a fixed offset; never advance it from a filtered view.
+      if (offset !== nextOffset) return;
+      const seen = new Set(projects.map(p => String(p["Project ID"] ?? "")));
+      for (const item of data.projects) {
+        const id = String(item["Project ID"] ?? "");
+        if (!seen.has(id)) { projects.push(item); seen.add(id); }
+      }
+      nextOffset = Math.min(data.total, offset + data.projects.length);
+      projectTotal = data.total;
+      if (!data.projects.length) nextOffset = projectTotal;
+      refreshFilterOptions();
+      renderProjects();
+    } finally {
+      if (gen === generation) {
+        projectPageLoading = false;
+        $("more").disabled = nextOffset >= projectTotal;
+      }
+    }
   }
   function renderDashboard(d) {
     $("total").textContent = d.total_projects ?? "—";
@@ -221,13 +242,13 @@
   $("operationFilter").addEventListener("change", renderOperationFilter);
   $("refreshOperations").addEventListener("click", async () => {
     if (!key) return;
-    const gen = generation, token = key;
+    const gen = generation, token = key, refresh = ++operationsRefreshGeneration;
     $("refreshOperations").disabled = true;
     try {
       const data = await get("/api/operations?limit=20", token);
-      if (gen === generation) renderOperations(data);
+      if (gen === generation && refresh === operationsRefreshGeneration) renderOperations(data);
     } catch (_) {
-      if (gen === generation) {
+      if (gen === generation && refresh === operationsRefreshGeneration) {
         $("operationMeta").textContent = "Operation refresh failed.";
         $("refreshOperations").disabled = false;
       }
@@ -252,7 +273,7 @@
       details.appendChild(wrap);
     });
     clearList("projectActivities"); clearList("projectOperations");
-    activityOffset = 0; activityTotal = 0;
+    activityOffset = 0; activityTotal = 0; activityPageLoading = false;
     $("moreProjectActivities").disabled = true;
     $("detailStatus").textContent = "Loading activity history...";
     $("projectOperationStatus").textContent = "Loading operations...";
@@ -433,25 +454,33 @@
     }
   });
   $("moreProjectActivities").addEventListener("click", async () => {
-    if (!key || !selectedProjectId || activityOffset >= activityTotal) return;
-    const gen = generation, selected = selectionGeneration;
+    if (!key || !selectedProjectId || activityOffset >= activityTotal || activityPageLoading) return;
+    const gen = generation, selected = selectionGeneration, offset = activityOffset;
+    activityPageLoading = true;
     $("moreProjectActivities").disabled = true;
     try {
-      const data = await get("/api/activities?limit=50&offset=" + activityOffset +
+      const data = await get("/api/activities?limit=50&offset=" + offset +
         "&project_id=" + encodeURIComponent(selectedProjectId), key);
       if (gen !== generation || selected !== selectionGeneration) return;
-      const rows = data.activities || [];
+      if (!Array.isArray(data.activities) || data.activities.length > 50 || offset !== activityOffset)
+        throw new Error("Invalid activity page");
+      const rows = data.activities;
       rows.forEach(item => add($("projectActivities"), "li",
         Object.entries(item).filter(([,v]) => v != null && String(v).trim())
           .map(([k,v]) => k + ": " + v).join(" | ")));
-      activityOffset += rows.length;
+      activityOffset = offset + rows.length;
       activityTotal = Number(data.total) || activityTotal;
       if (!rows.length) activityOffset = activityTotal;
       $("detailStatus").textContent = activityOffset + " of " + activityTotal + " activities loaded";
       $("moreProjectActivities").disabled = activityOffset >= activityTotal;
     } catch (_) {
       if (gen === generation && selected === selectionGeneration)
-        $("detailStatus").textContent = "Could not load more activities.";
+        $("detailStatus").textContent = "Could not load more activities. Retry using Load more activities.";
+    } finally {
+      if (gen === generation && selected === selectionGeneration) {
+        activityPageLoading = false;
+        $("moreProjectActivities").disabled = activityOffset >= activityTotal;
+      }
     }
   });
   $("exportProjects").addEventListener("click", () => {
@@ -488,6 +517,8 @@
     $("stageFilter").replaceChildren(); $("ownerFilter").replaceChildren();
     $("exportProjects").disabled = true; $("moreProjectActivities").disabled = true;
     operationRows = []; $("refreshOperations").disabled = true;
+    operationsRefreshGeneration++;
+    projectPageLoading = false; activityPageLoading = false;
     $("operationFilter").value = ""; $("operationFilterMeta").textContent = "";
     ["projects", "stages", "due", "dueToday", "upcomingActions", "activities", "operations"].forEach(clearList);
     ["total", "overdue", "today", "upcoming"].forEach(id => $(id).textContent = "—");
@@ -502,7 +533,10 @@
     const gen = generation, token = key;
     $("more").disabled = true;
     try { await loadPage(token, gen); }
-    catch (_) { if (gen === generation) say("Could not load more projects."); }
+    catch (_) { if (gen === generation) {
+      say("Could not load more projects. Retry using Load more.");
+      $("more").disabled = nextOffset >= projectTotal;
+    }}
   });
   $("load").addEventListener("click", async () => {
     const token = $("apiKey").value.trim();
@@ -521,6 +555,8 @@
     if (results[1].status === "fulfilled") renderDashboard(results[1].value);
     if (results[2].status === "fulfilled") renderActivities(results[2].value);
     if (results[3].status === "fulfilled") renderOperations(results[3].value);
+    else { $("operationMeta").textContent = "Operations unavailable; refresh to retry.";
+      $("refreshOperations").disabled = false; }
     const failures = ["projects", "dashboard", "activities", "operations"]
       .filter((_, i) => results[i].status === "rejected");
     say(failures.length ? "Unavailable: " + failures.join(", ") + ". Verify access and service configuration."
