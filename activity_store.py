@@ -226,6 +226,23 @@ class ActivityStore:
                     _event(cur, _uuid(submission_id), outcome, reviewer_sub)
                     return _select(cur, submission_id)
 
+    def reject_stale(self, *, submission_id, actor_sub):
+        with self.connection() as conn:
+            with conn.transaction():
+                with conn.cursor() as cur:
+                    record = _select(cur, submission_id, lock=True)
+                    if record["status"] != "approved":
+                        raise ActivityConflict("Activity is not approved")
+                    cur.execute(
+                        """UPDATE activity_submissions
+                           SET status='conflict',updated_at=now()
+                           WHERE submission_id=%s AND status='approved'""",
+                        (_uuid(submission_id),),
+                    )
+                    _event(cur, _uuid(submission_id), "conflict", actor_sub,
+                           {"reason": "Project changed since review"})
+                    return _select(cur, submission_id)
+
     def begin_apply(self, *, submission_id, applier_sub):
         with self.connection() as conn:
             try:
