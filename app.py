@@ -7,6 +7,10 @@ from dashboard_readonly import dashboard, activity_history
 from update_preview import preview_update
 from approval_readonly import create_review, validate_approval
 from operations_readonly import list_operations, operation_detail
+from activity_auth import enabled as activity_enabled, verify_google_token, require_role, IdentityDenied
+from activity_workflow import ActivityWorkflow, write_enabled, WorkflowDisabled
+from activity_store import ActivityConflict, ActivityMissing, ActivityForbidden
+from activity_sheets import SheetConflict, SheetConfigurationError
 
 app = Flask(__name__)
 
@@ -23,13 +27,33 @@ def read_only_dashboard_ui():
     return response
 
 
+@app.get("/activity")
+def activity_workspace_ui():
+    response = send_from_directory(app.static_folder, "activity.html")
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["Content-Security-Policy"] = (
+        "default-src 'none'; script-src 'self' https://accounts.google.com/gsi/client; "
+        "style-src 'self' https://accounts.google.com; "
+        "connect-src 'self' https://accounts.google.com; "
+        "frame-src https://accounts.google.com; "
+        "img-src 'self' data: https://*.googleusercontent.com; "
+        "base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    return response
+
+
 @app.get("/health")
 def health():
-    return jsonify(status="ok", service="ai-project-assistant", writes_enabled=False)
+    return jsonify(status="ok", service="ai-project-assistant",
+                   writes_enabled=write_enabled(),
+                   activity_workflow_enabled=activity_enabled())
 
 @app.get("/")
 def index():
-    return jsonify(service="ai-project-assistant", mode="read-only-verification", writes_enabled=False)
+    return jsonify(service="ai-project-assistant",
+                   mode="controlled-activity" if write_enabled() else "read-only-verification",
+                   writes_enabled=write_enabled())
 
 @app.get("/verify-sheets")
 def verify_sheets():
@@ -191,6 +215,121 @@ def operation_detail_api(operation_id):
     except Exception:
         app.logger.exception("Read-only operation detail failed")
         return _api_response({"status": "error", "reason": "Operation detail unavailable"}), 500
+
+# Phase 2: OIDC-authenticated activity intake, review, applying and recovery.
+# This does not use the legacy shared PROJECT_API_KEY as write authorization.
+@app.get("/api/activity/config")
+def activity_config_api():
+    return _api_response({
+        "status": "ok",
+        "enabled": activity_enabled(),
+        "sheets_writes_enabled": write_enabled(),
+        "google_client_id": os.environ.get("ACTIVITY_GOOGLE_CLIENT_ID", "")
+            if activity_enabled() else "",
+    })
+
+
+def _activity_identity(role=None):
+    if not activity_enabled() or not os.environ.get("ACTIVITY_DATABASE_URL"):
+        raise WorkflowDisabled("Activity workflow unavailable")
+    auth = request.headers.get("Authorization", "")
+    if not auth.startswith("Bearer ") or len(auth) > 12007:
+        raise IdentityDenied("Verified Google ID token required")
+    identity = verify_google_token(auth[7:])
+    if role:
+        require_role(identity, role)
+    return identity
+
+
+def _activity_payload():
+    if (not request.is_json or request.content_length is None
+            or request.content_length > 12000):
+        raise ValueError("JSON request body with Content-Length up to 12 KB required")
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        raise ValueError("JSON object required")
+    return data
+
+
+def _activity_call(handler):
+    if not activity_enabled() or not os.environ.get("ACTIVITY_DATABASE_URL"):
+        return _api_response({"status": "unavailable"}), 503
+    try:
+        return _api_response(handler())
+    except WorkflowDisabled:
+        return _api_response({"status": "unavailable"}), 503
+    except (IdentityDenied, ActivityForbidden):
+        return _api_response({"status": "forbidden"}), 403
+    except ActivityMissing:
+        return _api_response({"status": "not_found"}), 404
+    except (ActivityConflict, SheetConflict):
+        return _api_response({"status": "conflict"}), 409
+    except (ValueError, SheetConfigurationError):
+        return _api_response({"status": "invalid_request"}), 400
+    except Exception:
+        app.logger.exception("Controlled activity operation failed")
+        return _api_response({"status": "error"}), 500
+
+
+@app.get("/api/activity/me")
+def activity_me_api():
+    def details():
+        identity = _activity_identity()
+        return {"status": "ok", "subject": identity.subject,
+                "roles": sorted(identity.roles),
+                "sheets_writes_enabled": write_enabled()}
+    return _activity_call(details)
+
+
+@app.get("/api/activity/requests")
+def activity_list_api():
+    return _activity_call(lambda: ActivityWorkflow().list(
+        _activity_identity(), state=request.args.get("status"),
+        limit=request.args.get("limit", "50")))
+
+
+@app.post("/api/activity/requests")
+def activity_submit_api():
+    def submit():
+        result = ActivityWorkflow().submit(_activity_identity("requester"),
+                                            _activity_payload())
+        return result
+    return _activity_call(submit)
+
+
+@app.get("/api/activity/requests/<submission_id>")
+def activity_detail_api(submission_id):
+    return _activity_call(lambda: ActivityWorkflow().detail(
+        _activity_identity(), submission_id))
+
+
+@app.post("/api/activity/requests/<submission_id>/review")
+def activity_review_api(submission_id):
+    return _activity_call(lambda: ActivityWorkflow().decide(
+        _activity_identity("reviewer"), submission_id, _activity_payload()))
+
+
+@app.post("/api/activity/requests/<submission_id>/apply")
+def activity_apply_api(submission_id):
+    def apply():
+        identity = _activity_identity("applier")
+        if not write_enabled():
+            raise WorkflowDisabled("Sheets write switch is disabled")
+        _activity_payload()
+        return ActivityWorkflow().apply(identity, submission_id)
+    return _activity_call(apply)
+
+
+@app.post("/api/activity/requests/<submission_id>/reconcile")
+def activity_reconcile_api(submission_id):
+    def reconcile():
+        identity = _activity_identity("recovery")
+        if not write_enabled():
+            raise WorkflowDisabled("Sheets write switch is disabled")
+        return ActivityWorkflow().recover(identity, submission_id,
+                                          _activity_payload())
+    return _activity_call(reconcile)
+
 
 
 if __name__ == "__main__":

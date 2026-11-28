@@ -10,7 +10,7 @@ class DashboardPageTests(unittest.TestCase):
         response = self.client.get("/ui")
         self.assertEqual(response.status_code, 200)
         self.assertIn(b"AI Project Assistant", response.data)
-        self.assertIn(b"Writes disabled", response.data)
+        self.assertIn(b"Controlled activity workflow", response.data)
         self.assertIn("no-store", response.headers["Cache-Control"])
         self.assertIn("default-src 'none'", response.headers["Content-Security-Policy"])
         self.assertIn("connect-src 'self'", response.headers["Content-Security-Policy"])

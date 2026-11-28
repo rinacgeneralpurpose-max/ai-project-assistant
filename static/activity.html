@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AI Project Assistant | Controlled Activity Workflow</title>
+<link rel="stylesheet" href="/static/activity.css">
+<script src="https://accounts.google.com/gsi/client" async defer id="gisScript"></script>
+<script src="/static/activity.js" defer></script>
+</head>
+<body><main class="shell">
+<header><div><h1>Activity Management</h1><p>Verified identity · review · audit · controlled Google Sheets updates</p></div><a href="/ui">Read-only dashboard</a></header>
+<p id="mode" class="notice" role="status">Checking workflow configuration...</p>
+<section class="panel" aria-label="Identity">
+<h2>Verified Google account</h2><div id="googleButton"></div>
+<p id="who" aria-live="polite">Not signed in</p><button id="signout" type="button" disabled>Sign out / clear session</button>
+<p class="muted">An allowlisted Google account is required. Authentication tokens remain in browser memory and are never saved locally.</p>
+</section>
+<div class="columns">
+<section class="panel" aria-label="Submit activity">
+<h2>Submit a project activity</h2>
+<p class="muted">Only explicitly entered fields are proposed for update. Saving a request does not update Google Sheets.</p>
+<div class="fields">
+<label for="projectId">Project ID</label><input id="projectId" required maxlength="100" placeholder="Exact Project ID">
+<label for="activityText">Activity notes / voice transcript</label><textarea id="activityText" rows="5" maxlength="4000" required placeholder="Meeting, client visit, follow-up, next steps"></textarea>
+<div class="voice-controls"><button id="dictate" type="button" class="secondary">Dictate (optional)</button><label for="voiceLanguage">Language</label>
+<select id="voiceLanguage"><option value="en-IN">English (India)</option><option value="hi-IN">Hindi (India)</option></select></div>
+<p class="muted">Browser dictation may use your browser vendor's speech processing. Start recording only with appropriate consent. No raw audio is uploaded to this application.</p>
+<label for="stage">Proposed stage (optional)</label><input id="stage" maxlength="1000">
+<label for="opportunity">Opportunity status (optional)</label><input id="opportunity" maxlength="1000">
+<label for="latestUpdate">Latest update (optional)</label><textarea id="latestUpdate" rows="2" maxlength="1000"></textarea>
+<label for="nextAction">Next action (optional)</label><textarea id="nextAction" rows="2" maxlength="1000"></textarea>
+<label for="due">Next due date (optional)</label><input id="due" type="date">
+</div><button id="submit" type="button" disabled>Submit for independent review</button>
+<p id="submitStatus" aria-live="polite"></p>
+</section>
+<section class="panel" aria-label="Approval queue">
+<h2>Activity queue</h2>
+<div class="toolbar"><label for="stateFilter">Status</label><select id="stateFilter">
+<option value="">All accessible</option><option value="pending_review">Pending review</option>
+<option value="approved">Approved</option><option value="rejected">Rejected</option>
+<option value="conflict">Conflict</option><option value="applying">Applying</option>
+<option value="applied">Applied</option><option value="reconciliation_required">Recovery required</option>
+</select><button id="refresh" type="button" class="secondary" disabled>Refresh</button></div>
+<ul id="queue"></ul>
+<p class="muted">A queue item remains auditable after approval or rejection. Identical submissions are deduplicated by a stable request ID.</p>
+</section>
+</div>
+<section class="panel" id="selectedPanel" hidden aria-label="Selected activity">
+<h2>Selected activity</h2><button id="close" type="button" class="secondary">Close</button>
+<p id="detailStatus" aria-live="polite"></p>
+<dl id="details"></dl><h3>Proposed field changes</h3><dl id="changes"></dl>
+<h3>Review and controlled application</h3>
+<label for="reviewNote">Review note / recovery evidence</label>
+<textarea id="reviewNote" rows="3" maxlength="2000" placeholder="Reviewer note or documented recovery evidence"></textarea>
+<div class="toolbar">
+<button id="approve" type="button" disabled>Approve</button>
+<button id="reject" type="button" disabled>Reject</button>
+<button id="apply" type="button" disabled>Apply to Google Sheets</button>
+<button id="recover" type="button" disabled>Confirm applied after recovery</button>
+</div>
+<p class="muted">Applying requires an independently approved request and a separately enabled production writer. An uncertain result permanently blocks retries pending independent reconciliation.</p>
+<h3>Immutable audit history</h3><ol id="events"></ol>
+</section>
+<footer>Google Sheets changes are disabled by default. This workflow never uses the dashboard API key as write authorization.</footer>
+</main></body></html>
