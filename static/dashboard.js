@@ -257,11 +257,11 @@
     const cell = value => {
       let text = String(value ?? "");
       // Prevent spreadsheet formula execution, including leading whitespace/control prefixes.
-      if (/^[\\s\\u0000-\\u001f]*[=+@-]/.test(text)) text = "'" + text;
+      if (/^[\s\u0000-\u001f]*[=+@-]/.test(text)) text = "'" + text;
       return '"' + text.replace(/"/g, '""') + '"';
     };
     const rows = [headers, ...visibleProjects().map(p => headers.map(h => p[h] ?? ""))];
-    const csv = "\\uFEFF" + rows.map(row => row.map(cell).join(",")).join("\\r\\n");
+    const csv = "\uFEFF" + rows.map(row => row.map(cell).join(",")).join("\r\n");
     const url = URL.createObjectURL(new Blob([csv], {type:"text/csv;charset=utf-8"}));
     const link = document.createElement("a");
     link.href = url; link.download = "project-dashboard-loaded.csv";
