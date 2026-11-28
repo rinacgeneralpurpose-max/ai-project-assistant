@@ -66,7 +66,7 @@
       const tr = document.createElement("tr");
       fields.forEach((f, i) => {
         const td = document.createElement("td");
-        if (i === 0) {
+        if (i === 0 && String(p[f] ?? "").trim()) {
           const button = document.createElement("button");
           button.type = "button"; button.className = "project-select";
           button.textContent = String(p[f] ?? "");
@@ -90,7 +90,9 @@
       const data = await get("/api/projects?limit=50&offset=" + offset, token);
       if (gen !== generation || loadId !== projectLoadGeneration) return;
       if (!Array.isArray(data.projects) || !Number.isSafeInteger(data.total) ||
-          data.total < 0 || data.projects.length > 50) throw new Error("Invalid projects response");
+          data.total < offset || data.projects.length > 50 ||
+          data.projects.some(p => !p || typeof p !== "object" || Array.isArray(p)) ||
+          (data.projects.length === 0 && offset < data.total)) throw new Error("Invalid projects response");
       // The page request uses a fixed offset; never advance it from a filtered view.
       if (offset !== nextOffset) return;
       const seen = new Set(projects.map(p => String(p["Project ID"] ?? "").trim()).filter(Boolean));
@@ -100,7 +102,6 @@
       }
       nextOffset = Math.min(data.total, offset + data.projects.length);
       projectTotal = data.total;
-      if (!data.projects.length) nextOffset = projectTotal;
       refreshFilterOptions();
       renderProjects();
     } finally {
@@ -109,6 +110,23 @@
         $("more").disabled = nextOffset >= projectTotal;
       }
     }
+  }
+  function validDashboard(d) {
+    return d && typeof d === "object" &&
+      ["total_projects", "overdue_count", "due_today_count", "upcoming_count"]
+        .every(k => Number.isSafeInteger(d[k]) && d[k] >= 0) &&
+      d.by_stage && typeof d.by_stage === "object" && !Array.isArray(d.by_stage) &&
+      ["overdue", "due_today", "upcoming"].every(k => Array.isArray(d[k]));
+  }
+  function validActivities(d) {
+    return d && Array.isArray(d.activities) && d.activities.length <= 20 &&
+      Number.isSafeInteger(d.total) && d.total >= d.activities.length;
+  }
+  function validOperations(d) {
+    return d && d.writes_enabled === false && Array.isArray(d.operations) &&
+      d.operations.length <= 20 && d.operations.every(x =>
+        x && typeof x === "object" && typeof x.operation_id === "string" &&
+        x.operation_id.length > 0 && x.project_id != null);
   }
   function renderDashboard(d) {
     $("total").textContent = d.total_projects ?? "—";
@@ -154,7 +172,7 @@
     parent.appendChild(li);
   }
   function renderOperations(d) {
-    operationRows = Array.isArray(d.operations) ? d.operations : [];
+    operationRows = d.operations;
     $("operationMeta").textContent = operationRows.length + " recent operations (maximum 20)";
     renderOperationFilter();
     $("refreshOperations").disabled = !key;
@@ -247,7 +265,7 @@
     $("refreshOperations").disabled = true;
     try {
       const data = await get("/api/operations?limit=20", token);
-      if (!Array.isArray(data.operations) || data.operations.length > 20)
+      if (!validOperations(data))
         throw new Error("Invalid operation listing");
       if (gen === generation && refresh === operationsRefreshGeneration) renderOperations(data);
     } catch (_) {
@@ -567,16 +585,25 @@
       get("/api/operations?limit=20", token)
     ]);
     if (gen !== generation) return;
-    if (results[1].status === "fulfilled") renderDashboard(results[1].value);
-    if (results[2].status === "fulfilled") renderActivities(results[2].value);
-    if (results[3].status === "fulfilled" &&
-        Array.isArray(results[3].value.operations) && results[3].value.operations.length <= 20)
-      renderOperations(results[3].value);
-    else { $("operationMeta").textContent = "Operations unavailable; refresh to retry.";
-      $("refreshOperations").disabled = false; }
+    const valid = [
+      results[0].status === "fulfilled",
+      results[1].status === "fulfilled" && validDashboard(results[1].value),
+      results[2].status === "fulfilled" && validActivities(results[2].value),
+      results[3].status === "fulfilled" && validOperations(results[3].value)
+    ];
+    if (valid[1]) renderDashboard(results[1].value);
+    if (valid[2]) renderActivities(results[2].value);
+    else add($("activities"), "li", "Recent activities unavailable.");
+    if (valid[3]) renderOperations(results[3].value);
+    else {
+      $("operationMeta").textContent = "Operations unavailable; refresh to retry.";
+      $("refreshOperations").disabled = false;
+    }
     const failures = ["projects", "dashboard", "activities", "operations"]
-      .filter((_, i) => results[i].status === "rejected");
-    say(failures.length ? "Unavailable: " + failures.join(", ") + ". Verify access and service configuration."
+      .filter((_, i) => !valid[i]);
+    say(failures.length ? "Unavailable or invalid: " + failures.join(", ") +
+      ". Other sections may be current; retry Load dashboard after checking access."
       : "All four read-only APIs loaded.");
+
   });
 })();
