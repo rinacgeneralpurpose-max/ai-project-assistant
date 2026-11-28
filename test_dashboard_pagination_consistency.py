@@ -13,7 +13,7 @@ class DashboardPaginationConsistencyTests(unittest.TestCase):
         for fragment in (
             "if (projectPageLoading) return;",
             "projectPageLoading = true;",
-            "const offset = nextOffset;",
+            "const offset = nextOffset, loadId = ++projectLoadGeneration;",
             'get("/api/projects?limit=50&offset=" + offset, token)',
             "offset !== nextOffset",
             "offset + data.projects.length",
