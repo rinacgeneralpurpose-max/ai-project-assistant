@@ -9,9 +9,10 @@
 <body><main class="shell">
 <header><div><h1>Activity Management</h1><p>Verified identity · review · audit · controlled Google Sheets updates</p></div><a href="/ui">Read-only dashboard</a></header>
 <p id="mode" class="notice" role="status">Checking workflow configuration...</p>
+<p id="setupHelp" class="muted" role="status" aria-live="polite"></p>
 <section class="panel" aria-label="Identity">
 <h2>Verified Google account</h2><div id="googleButton"></div>
-<p id="who" aria-live="polite">Not signed in</p><button id="signout" type="button" disabled>Sign out / clear session</button>
+<p id="who" aria-live="polite">Not signed in</p><p id="identityHelp" class="muted" role="status" aria-live="polite">Google Sign-In will appear after the OAuth client ID is configured in Render.</p><button id="signout" type="button" disabled>Sign out / clear session</button>
 <p class="muted">An allowlisted Google account is required. Authentication tokens remain in browser memory and are never saved locally.</p>
 </section>
 <div class="columns">
@@ -23,6 +24,7 @@
 <label for="activityText">Activity notes / voice transcript</label><textarea id="activityText" rows="5" maxlength="4000" required placeholder="Meeting, client visit, follow-up, next steps"></textarea>
 <div class="voice-controls"><button id="dictate" type="button" class="secondary">Dictate (optional)</button><label for="voiceLanguage">Language</label>
 <select id="voiceLanguage"><option value="en-IN">English (India)</option><option value="hi-IN">Hindi (India)</option></select></div>
+<p id="speechStatus" role="status" aria-live="polite" class="muted">Browser dictation is optional. On Windows, select the notes field and press Windows + H for built-in voice typing.</p>
 <p class="muted">Browser dictation may use your browser vendor's speech processing. Start recording only with appropriate consent. No raw audio is uploaded to this application.</p>
 <label for="stage">Proposed stage (optional)</label><input id="stage" maxlength="1000">
 <label for="opportunity">Opportunity status (optional)</label><input id="opportunity" maxlength="1000">
