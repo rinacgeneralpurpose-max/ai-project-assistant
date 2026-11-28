@@ -19,6 +19,7 @@
   let activityPageLoading = false;
   let operationsRefreshGeneration = 0;
   let projectLoadGeneration = 0;
+  let dashboardLoadGeneration = 0;
   const say = message => { $("message").textContent = message; };
   const add = (parent, tag, value) => {
     const el = document.createElement(tag);
@@ -120,11 +121,12 @@
           (data.projects.length === 0 && offset < data.total)) throw new Error("Invalid projects response");
       // The page request uses a fixed offset; never advance it from a filtered view.
       if (offset !== nextOffset) return;
-      const seen = new Set(projects.map(p => String(p["Project ID"] ?? "").trim()).filter(Boolean));
-      for (const item of data.projects) {
-        const id = String(item["Project ID"] ?? "").trim();
-        if (!id || !seen.has(id)) { projects.push(item); if (id) seen.add(id); }
-      }
+      const seen = new Set(projects.map(p => String(p["Project ID"] ?? "").trim()));
+      const pageIds = data.projects.map(p => String(p["Project ID"] ?? "").trim());
+      if (pageIds.some(id => !id || seen.has(id)) ||
+          new Set(pageIds).size !== pageIds.length)
+        throw new Error("Duplicate or missing project identity");
+      projects.push(...data.projects);
       nextOffset = Math.min(data.total, offset + data.projects.length);
       projectTotal = data.total;
       refreshFilterOptions();
@@ -581,6 +583,7 @@
     $("exportProjects").disabled = true; $("moreProjectActivities").disabled = true;
     operationRows = []; $("refreshOperations").disabled = true;
     activityOffset = 0; activityTotal = 0;
+    dashboardLoadGeneration++;
     operationsRefreshGeneration++;
     projectLoadGeneration++;
     projectPageLoading = false; activityPageLoading = false;
@@ -589,7 +592,8 @@
     ["projects", "stages", "due", "dueToday", "upcomingActions", "activities", "operations"].forEach(clearList);
     ["total", "overdue", "today", "upcoming"].forEach(id => $(id).textContent = "—");
     $("projectMeta").textContent = ""; $("operationMeta").textContent = "";
-    $("more").disabled = true; say("Session cleared. No credentials retained.");
+    $("more").disabled = true; $("load").disabled = false;
+    say("Session cleared. No credentials retained.");
   }
   $("clear").addEventListener("click", reset);
   $("filter").addEventListener("input", renderProjects);
@@ -609,7 +613,8 @@
     reset();
     if (!token) { say("API key required."); return; }
     key = token;
-    const gen = generation;
+    const gen = generation, load = ++dashboardLoadGeneration;
+    $("load").disabled = true;
     say("Loading read-only data...");
     const results = await Promise.allSettled([
       loadPage(token, gen),
@@ -617,7 +622,8 @@
       get("/api/activities?limit=20", token),
       get("/api/operations?limit=20", token)
     ]);
-    if (gen !== generation) return;
+    if (gen !== generation || load !== dashboardLoadGeneration) return;
+    $("load").disabled = false;
     const valid = [
       results[0].status === "fulfilled",
       results[1].status === "fulfilled" && validDashboard(results[1].value),
