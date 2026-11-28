@@ -122,6 +122,12 @@ class ActivityWorkflowDomainTests(unittest.TestCase):
                              first["submission_id"], {"decision": "approve"})
         return first
 
+    def test_invalid_due_date_is_rejected_before_persistence(self):
+        with self.assertRaises(ValueError):
+            self.workflow.submit(actor("requester", "requester"), {
+                **PAYLOAD, "changes": {"Next Due Date": "31/02/2026"}})
+        self.assertIsNone(self.store.record)
+
     def test_stable_idempotency_and_self_review_denied(self):
         first = self.workflow.submit(actor("requester", "requester"), PAYLOAD)
         replay = self.workflow.submit(actor("requester", "requester"), PAYLOAD)
