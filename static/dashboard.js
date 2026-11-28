@@ -27,14 +27,38 @@
     return el;
   };
   const clearList = id => { $(id).replaceChildren(); };
+  const REQUEST_TIMEOUT_MS = 15000;
+  async function requestJson(path, token, options = {}) {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+    try {
+      const response = await fetch(path, {
+        method: options.method || "GET",
+        credentials: "same-origin",
+        cache: "no-store",
+        signal: controller.signal,
+        headers: {
+          "X-API-Key": token,
+          "Accept": "application/json",
+          ...(options.method === "POST" ? {"Content-Type": "application/json"} : {})
+        },
+        ...(options.method === "POST" ? {body: JSON.stringify(options.payload)} : {})
+      });
+      if (!response.ok && options.method !== "POST")
+        throw new Error(response.status === 401 ? "Authentication rejected (401)" :
+          response.status === 503 ? "Service not configured (503)" :
+          "API request failed (" + response.status + ")");
+      const contentType = response.headers.get("content-type") || "";
+      if (!contentType.toLowerCase().includes("application/json"))
+        throw new Error("Expected JSON response");
+      return {code: response.status, body: await response.json()};
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
   async function get(path, token) {
-    const response = await fetch(path, {
-      method: "GET", credentials: "same-origin", cache: "no-store",
-      headers: {"X-API-Key": token, "Accept": "application/json"}
-    });
-    if (!response.ok) throw new Error(response.status === 401 ? "Authentication rejected (401)" :
-      response.status === 503 ? "Service not configured (503)" : "API request failed (" + response.status + ")");
-    return response.json();
+    const {body} = await requestJson(path, token);
+    return body;
   }
   function refreshFilterOptions() {
     for (const [field, id] of [["Current Stage", "stageFilter"], ["Owner", "ownerFilter"]]) {
@@ -355,6 +379,8 @@
     $("detailPanel").hidden = true;
     $("projectDetail").replaceChildren();
     clearList("projectActivities"); clearList("projectOperations");
+    activityOffset = 0; activityTotal = 0; activityPageLoading = false;
+    $("moreProjectActivities").disabled = true;
   });
   function discardReview(message = "Signed review discarded. No changes saved.") {
     signedReview = null;
@@ -377,13 +403,7 @@
     return {project_id: selectedProjectId, transcript: $("draftTranscript").value.trim(), changes};
   }
   async function reviewRequest(path, payload, token) {
-    const response = await fetch(path, {
-      method: "POST", credentials: "same-origin", cache: "no-store",
-      headers: {"X-API-Key": token, "Content-Type": "application/json"},
-      body: JSON.stringify(payload)
-    });
-    const body = await response.json();
-    return {code: response.status, body};
+    return requestJson(path, token, {method: "POST", payload});
   }
   for (const id of ["draftTranscript", "draftStage", "draftStatus", "draftLatest", "draftAction", "draftDue"]) {
     $(id).addEventListener("input", () => {
@@ -472,15 +492,11 @@
     }
     $("draftStatusMessage").textContent = "Validating draft; no data will be saved...";
     try {
-      const response = await fetch("/api/updates/preview", {
-        method: "POST", credentials: "same-origin", cache: "no-store",
-        headers: {"X-API-Key": token, "Content-Type": "application/json"},
-        body: JSON.stringify({project_id: selectedProjectId, transcript, changes})
-      });
-      const result = await response.json();
+      const {code, body: result} = await reviewRequest("/api/updates/preview",
+        {project_id: selectedProjectId, transcript, changes}, token);
       if (gen !== generation || selected !== selectionGeneration || rev !== draftRevision) return;
-      if (!response.ok || result.status !== "review_required" || result.writes_enabled !== false) {
-        $("draftStatusMessage").textContent = "Preview rejected (" + response.status + "). No changes saved.";
+      if (code !== 200 || result.status !== "review_required" || result.writes_enabled !== false) {
+        $("draftStatusMessage").textContent = "Preview rejected (" + code + "). No changes saved.";
         return;
       }
       $("draftStatusMessage").textContent = "Preview validated. Not submitted, approved, or saved.";
@@ -560,12 +576,15 @@
     clearList("projectActivities"); clearList("projectOperations");
     key = ""; $("apiKey").value = ""; projects = []; nextOffset = 0; projectTotal = 0;
     $("stageFilter").replaceChildren(); $("ownerFilter").replaceChildren();
+    $("filter").value = "";
     $("exportProjects").disabled = true; $("moreProjectActivities").disabled = true;
     operationRows = []; $("refreshOperations").disabled = true;
+    activityOffset = 0; activityTotal = 0;
     operationsRefreshGeneration++;
     projectLoadGeneration++;
     projectPageLoading = false; activityPageLoading = false;
     $("operationFilter").value = ""; $("operationFilterMeta").textContent = "";
+    $("detailStatus").textContent = ""; $("projectOperationStatus").textContent = "";
     ["projects", "stages", "due", "dueToday", "upcomingActions", "activities", "operations"].forEach(clearList);
     ["total", "overdue", "today", "upcoming"].forEach(id => $(id).textContent = "—");
     $("projectMeta").textContent = ""; $("operationMeta").textContent = "";
