@@ -298,9 +298,12 @@ class ActivityStore:
                         raise ActivityForbidden("Independent recovery reviewer required")
                     cur.execute(
                         """UPDATE activity_submissions SET status='applied',updated_at=now()
-                           WHERE submission_id=%s AND status='reconciliation_required'""",
+                           WHERE submission_id=%s
+                             AND status IN ('applying','reconciliation_required')""",
                         (_uuid(submission_id),),
                     )
+                    if cur.rowcount != 1:
+                        raise ActivityConflict("Recovery state changed")
                     _event(cur, _uuid(submission_id), "recovered_applied",
                            recovery_sub, {"evidence": evidence})
                     return _select(cur, submission_id)
