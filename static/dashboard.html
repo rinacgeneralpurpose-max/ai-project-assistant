@@ -8,6 +8,11 @@
 <p id="message" role="status" aria-live="polite">Enter your API key to load data. The key is held in this page only, not stored.</p>
 <section aria-label="Summary"><div class="metrics"><article><h2>Projects</h2><strong id="total">—</strong></article><article><h2>Overdue actions</h2><strong id="overdue">—</strong></article><article><h2>Due today</h2><strong id="today">—</strong></article><article><h2>Upcoming</h2><strong id="upcoming">—</strong></article></div></section>
 <section class="panel"><h2>Projects</h2><div class="controls"><label for="filter">Filter loaded projects</label><input id="filter" placeholder="Client, project, owner, stage"><button id="more" type="button" disabled>Load more</button></div><p id="projectMeta"></p><div class="scroll"><table><thead><tr><th>Project ID</th><th>Client</th><th>Project</th><th>Stage</th><th>Owner</th><th>Next action</th><th>Due date</th></tr></thead><tbody id="projects"></tbody></table></div></section>
+<section class="panel" id="detailPanel" hidden aria-label="Selected project details">
+<h2>Selected project</h2><button id="closeDetail" class="secondary" type="button">Close details</button>
+<dl id="projectDetail"></dl><h2>Project activity history</h2><p id="detailStatus" role="status" aria-live="polite"></p><ul id="projectActivities"></ul>
+<h2>Project operations</h2><p id="projectOperationStatus"></p><ul id="projectOperations"></ul>
+</section>
 <div class="columns"><section class="panel"><h2>Stage breakdown</h2><ul id="stages"></ul></section><section class="panel"><h2>Overdue actions</h2><ul id="due"></ul></section></div>
 <div class="columns"><section class="panel"><h2>Recent activities</h2><ul id="activities"></ul></section><section class="panel"><h2>PostgreSQL operations</h2><p id="operationMeta"></p><ul id="operations"></ul></section></div>
 <footer>Authenticated GET requests only. No edits, approvals, exports or writes.</footer></main>

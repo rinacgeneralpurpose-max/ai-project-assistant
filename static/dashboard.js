@@ -6,6 +6,7 @@
   let nextOffset = 0;
   let projectTotal = 0;
   let generation = 0;
+  let selectionGeneration = 0;
   const say = message => { $("message").textContent = message; };
   const add = (parent, tag, value) => {
     const el = document.createElement(tag);
@@ -30,7 +31,17 @@
     const visible = projects.filter(p => fields.some(f => String(p[f] ?? "").toLowerCase().includes(q)));
     visible.forEach(p => {
       const tr = document.createElement("tr");
-      fields.forEach(f => add(tr, "td", p[f]));
+      fields.forEach((f, i) => {
+        const td = document.createElement("td");
+        if (i === 0) {
+          const button = document.createElement("button");
+          button.type = "button"; button.className = "project-select";
+          button.textContent = String(p[f] ?? "");
+          button.addEventListener("click", () => selectProject(p));
+          td.appendChild(button);
+        } else { add(td, "span", p[f]); }
+        tr.appendChild(td);
+      });
       tbody.appendChild(tr);
     });
     $("projectMeta").textContent = projects.length + " of " + projectTotal + " loaded; " + visible.length + " shown";
@@ -75,8 +86,58 @@
       add($("operations"), "li", [x.operation_id, x.project_id, x.state].filter(Boolean).join(" | ")));
     if (!(d.operations || []).length) add($("operations"), "li", "No operations recorded");
   }
+  async function selectProject(project) {
+    const token = key;
+    if (!token) return;
+    const gen = generation;
+    const selected = ++selectionGeneration;
+    const id = String(project["Project ID"] ?? "").trim();
+    if (!id) { say("Project ID is missing."); return; }
+    $("detailPanel").hidden = false;
+    const details = $("projectDetail"); details.replaceChildren();
+    Object.entries(project).forEach(([name, value]) => {
+      const wrap = document.createElement("div");
+      add(wrap, "dt", name);
+      add(wrap, "dd", value);
+      details.appendChild(wrap);
+    });
+    clearList("projectActivities"); clearList("projectOperations");
+    $("detailStatus").textContent = "Loading activity history...";
+    $("projectOperationStatus").textContent = "Loading operations...";
+    const encoded = encodeURIComponent(id);
+    const results = await Promise.allSettled([
+      get("/api/activities?limit=50&project_id=" + encoded, token),
+      get("/api/operations?limit=50&project_id=" + encoded, token)
+    ]);
+    if (gen !== generation || selected !== selectionGeneration) return;
+    if (results[0].status === "fulfilled") {
+      const data = results[0].value;
+      $("detailStatus").textContent = String(data.total ?? 0) + " activities; showing up to 50";
+      (data.activities || []).forEach(item =>
+        add($("projectActivities"), "li", Object.entries(item)
+          .filter(([,v]) => v != null && String(v).trim())
+          .map(([k,v]) => k + ": " + v).join(" | ")));
+    } else $("detailStatus").textContent = "Activity history unavailable.";
+    if (results[1].status === "fulfilled") {
+      const data = results[1].value;
+      const items = data.operations || [];
+      $("projectOperationStatus").textContent = String(items.length) + " operations shown";
+      items.forEach(item => add($("projectOperations"), "li",
+        [item.operation_id, item.state, item.created_at].filter(Boolean).join(" | ")));
+    } else $("projectOperationStatus").textContent = "Operations unavailable.";
+  }
+  $("closeDetail").addEventListener("click", () => {
+    selectionGeneration++;
+    $("detailPanel").hidden = true;
+    $("projectDetail").replaceChildren();
+    clearList("projectActivities"); clearList("projectOperations");
+  });
   function reset() {
     generation++;
+    selectionGeneration++;
+    $("detailPanel").hidden = true;
+    $("projectDetail").replaceChildren();
+    clearList("projectActivities"); clearList("projectOperations");
     key = ""; $("apiKey").value = ""; projects = []; nextOffset = 0; projectTotal = 0;
     ["projects", "stages", "due", "activities", "operations"].forEach(clearList);
     ["total", "overdue", "today", "upcoming"].forEach(id => $(id).textContent = "—");
