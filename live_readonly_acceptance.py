@@ -3,6 +3,7 @@
 Use a private environment with PROJECT_API_KEY set. No data values,
 API keys, database URLs or response bodies are printed.
 """
+import argparse
 import json
 import os
 import sys
@@ -36,7 +37,7 @@ def request_json(origin, path, key, *, opener=urlopen):
     return status, cache, body
 
 
-def verify_live(*, origin=ORIGIN, key=None, opener=urlopen):
+def verify_live(*, origin=ORIGIN, key=None, opener=urlopen, require_operations=False):
     parts = urlsplit(origin)
     if (parts.scheme != "https" or not parts.hostname or parts.username
             or parts.password or parts.query or parts.fragment
@@ -79,11 +80,11 @@ def verify_live(*, origin=ORIGIN, key=None, opener=urlopen):
     except (HTTPError, URLError, OSError, ValueError, TypeError):
         result["operations"] = "fail"
     return {"status": "pass" if all(result[k] == "pass" for k in
-            ("projects", "dashboard", "activities")) and result["operations"] != "fail"
+            ("projects", "dashboard", "activities")) and (result["operations"] == "pass" if require_operations\n                 else result["operations"] != "fail")
             else "fail", "checks": result, "writes_enabled": False}
 
 
 if __name__ == "__main__":
-    report = verify_live(key=os.environ.get("PROJECT_API_KEY"))
+    parser = argparse.ArgumentParser(description="Credential-safe live read-only acceptance")\n    parser.add_argument("--require-operations", action="store_true",\n                        help="Fail if PostgreSQL operations API is not configured")\n    args = parser.parse_args()\n    report = verify_live(key=os.environ.get("PROJECT_API_KEY"),\n                         require_operations=args.require_operations)
     print(json.dumps(report, sort_keys=True))
     sys.exit(0 if report["status"] == "pass" else 1)
