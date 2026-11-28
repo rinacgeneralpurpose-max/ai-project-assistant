@@ -22,6 +22,7 @@
   function updateControls() {
     $("submit").disabled = !hasIdentity() || !role("requester") || requestInFlight;
     $("refresh").disabled = !hasIdentity();
+    $("writerPreflight").disabled = !hasIdentity() || !role("applier");
     $("signout").disabled = !hasIdentity();
     const r = selected;
     const self = r && r.requester_sub === subject;
@@ -45,6 +46,7 @@
     $("reviewNote").value = "";
     text("who", "Not signed in");
     text("submitStatus", "");
+    text("writerPreflightStatus", "Writer readiness not checked in this session.");
     updateControls();
     if (window.google?.accounts?.id) window.google.accounts.id.disableAutoSelect();
   }
@@ -102,6 +104,30 @@
       if (gen === generation) updateControls();
     }
   }
+  $("writerPreflight").addEventListener("click", async () => {
+    if (!hasIdentity() || !role("applier")) return;
+    const gen = generation;
+    $("writerPreflight").disabled = true;
+    text("writerPreflightStatus", "Checking Google Sheets writer identity and canary access (GET only)...");
+    try {
+      const result = await api("/api/activity/writer-preflight");
+      if (gen !== generation) return;
+      const checks = result.checks || {};
+      const failing = Object.entries(checks)
+        .filter(([name, pass]) => !pass &&
+          !["sheets_write_switch"].includes(name))
+        .map(([name]) => name);
+      text("writerPreflightStatus", result.status === "pass" ?
+        "Read-only writer preflight PASSED. This does not prove write permission or authorize enabling writes." :
+        "Writer preflight incomplete: " + failing.join(", ") +
+        ". No Google Sheets data was changed.");
+    } catch (error) {
+      if (gen === generation)
+        text("writerPreflightStatus", error.message + ". No Google Sheets changes attempted.");
+    } finally {
+      if (gen === generation) updateControls();
+    }
+  });
   $("refresh").addEventListener("click", refresh);
   $("stateFilter").addEventListener("change", refresh);
   function addField(dl, name, value) {
