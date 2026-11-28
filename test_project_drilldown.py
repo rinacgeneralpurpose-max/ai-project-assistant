@@ -26,7 +26,7 @@ class ProjectDrilldownTests(unittest.TestCase):
         self.assertIn('method: "GET"', js)
         self.assertIn('method: "POST"', js)
         self.assertIn('"/api/updates/preview"', js)
-        self.assertNotIn('"/api/updates/review"', js)
+        self.assertIn('"/api/updates/review"', js)
 
 
 if __name__ == "__main__":

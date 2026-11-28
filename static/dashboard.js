@@ -10,6 +10,8 @@
   let selectedProjectId = "";
   let activityOffset = 0;
   let activityTotal = 0;
+  let signedReview = null;
+  let draftRevision = 0;
   const say = message => { $("message").textContent = message; };
   const add = (parent, tag, value) => {
     const el = document.createElement(tag);
@@ -173,7 +175,93 @@
     $("projectDetail").replaceChildren();
     clearList("projectActivities"); clearList("projectOperations");
   });
+  function discardReview(message = "Signed review discarded. No changes saved.") {
+    signedReview = null;
+    $("createReview").disabled = true;
+    $("validateReview").disabled = true;
+    $("discardReview").disabled = true;
+    $("reviewStatus").textContent = message;
+  }
+  function currentDraft() {
+    const changes = {};
+    for (const [id, field] of [
+      ["draftStage", "Current Stage"], ["draftStatus", "Opportunity Status"],
+      ["draftLatest", "Latest Update"], ["draftAction", "Next Action"]]) {
+      if ($(id).value.trim()) changes[field] = $(id).value.trim();
+    }
+    if ($("draftDue").value) {
+      const [year, month, day] = $("draftDue").value.split("-");
+      changes["Next Due Date"] = day + "/" + month + "/" + year;
+    }
+    return {project_id: selectedProjectId, transcript: $("draftTranscript").value.trim(), changes};
+  }
+  async function reviewRequest(path, payload, token) {
+    const response = await fetch(path, {
+      method: "POST", credentials: "same-origin", cache: "no-store",
+      headers: {"X-API-Key": token, "Content-Type": "application/json"},
+      body: JSON.stringify(payload)
+    });
+    const body = await response.json();
+    return {code: response.status, body};
+  }
+  for (const id of ["draftTranscript", "draftStage", "draftStatus", "draftLatest", "draftAction", "draftDue"]) {
+    $(id).addEventListener("input", () => {
+      draftRevision++;
+      discardReview("Draft edited; previous signed review invalidated.");
+      $("draftPreview").replaceChildren();
+      $("draftStatusMessage").textContent = "Draft changed. Validate again before preparing a signed review.";
+    });
+  }
+  $("discardReview").addEventListener("click", () => discardReview());
+  $("createReview").addEventListener("click", async () => {
+    if (!key || !selectedProjectId || $("createReview").disabled) return;
+    const gen = generation, sel = selectionGeneration, rev = draftRevision, token = key;
+    $("createReview").disabled = true;
+    $("reviewStatus").textContent = "Preparing short-lived signed review...";
+    try {
+      const {code, body} = await reviewRequest("/api/updates/review", currentDraft(), token);
+      if (gen !== generation || sel !== selectionGeneration || rev !== draftRevision) return;
+      if (code !== 200 || body.status !== "review_required" || body.writes_enabled !== false ||
+          !body.review_token || !Number.isInteger(body.expires_at)) {
+        discardReview("Review could not be prepared. Check signing configuration and draft.");
+        return;
+      }
+      signedReview = {token: body.review_token, expiresAt: body.expires_at};
+      $("validateReview").disabled = false;
+      $("discardReview").disabled = false;
+      $("reviewStatus").textContent = "Signed review prepared, expires " +
+        new Date(body.expires_at * 1000).toLocaleString() + ". Validation only; no write will occur.";
+    } catch (_) {
+      if (gen === generation && sel === selectionGeneration)
+        discardReview("Review endpoint unavailable. No changes saved.");
+    }
+  });
+  $("validateReview").addEventListener("click", async () => {
+    if (!signedReview || !key || !selectedProjectId) return;
+    if (Math.floor(Date.now() / 1000) >= signedReview.expiresAt) {
+      discardReview("Review expired. Prepare a new review.");
+      return;
+    }
+    if (!window.confirm("Validate this signed review? This checks the approval and current values only. No data will be saved.")) return;
+    const gen = generation, sel = selectionGeneration, rev = draftRevision, token = key;
+    const reviewToken = signedReview.token;
+    $("validateReview").disabled = true;
+    $("reviewStatus").textContent = "Checking signature, expiry and project conflicts...";
+    try {
+      const {code, body} = await reviewRequest("/api/updates/validate-approval",
+        {approve: true, review_token: reviewToken}, token);
+      if (gen !== generation || sel !== selectionGeneration || rev !== draftRevision) return;
+      discardReview(code === 200 && body.status === "approval_validated" && body.writes_enabled === false
+        ? "Approval validated against current project values. NO RECORD SAVED; writes remain disabled."
+        : "Validation failed (" + code + "). Draft was not saved; prepare a new review.");
+    } catch (_) {
+      if (gen === generation && sel === selectionGeneration)
+        discardReview("Approval validation unavailable. No changes saved.");
+    }
+  });
   function clearDraft() {
+    draftRevision++;
+    discardReview("No signed review prepared. No changes saved.");
     for (const id of ["draftTranscript", "draftStage", "draftStatus", "draftLatest", "draftAction", "draftDue"])
       $(id).value = "";
     $("draftStatusMessage").textContent = "";
@@ -195,6 +283,8 @@
     }
     const transcript = $("draftTranscript").value.trim();
     $("draftPreview").replaceChildren();
+    discardReview("Validating draft; signed review not yet prepared.");
+    const rev = draftRevision;
     if (!transcript || !Object.keys(changes).length) {
       $("draftStatusMessage").textContent = "Activity notes and at least one proposed change are required.";
       return;
@@ -207,12 +297,13 @@
         body: JSON.stringify({project_id: selectedProjectId, transcript, changes})
       });
       const result = await response.json();
-      if (gen !== generation || selected !== selectionGeneration) return;
+      if (gen !== generation || selected !== selectionGeneration || rev !== draftRevision) return;
       if (!response.ok || result.status !== "review_required" || result.writes_enabled !== false) {
         $("draftStatusMessage").textContent = "Preview rejected (" + response.status + "). No changes saved.";
         return;
       }
       $("draftStatusMessage").textContent = "Preview validated. Not submitted, approved, or saved.";
+      $("createReview").disabled = false;
       const dl = document.createElement("dl");
       Object.entries(result.proposed_changes || {}).forEach(([name, values]) => {
         const wrapper = document.createElement("div");

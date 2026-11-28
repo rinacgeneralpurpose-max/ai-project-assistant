@@ -29,8 +29,8 @@ class DashboardPageTests(unittest.TestCase):
         self.assertNotIn("innerHTML", script)
         self.assertIn('method: "POST"', script)
         self.assertIn('"/api/updates/preview"', script)
-        self.assertNotIn('"/api/updates/review"', script)
-        self.assertNotIn('"/api/updates/validate-approval"', script)
+        self.assertIn('"/api/updates/review"', script)
+        self.assertIn('"/api/updates/validate-approval"', script)
         self.assertIn('method: "GET"', script)
         self.assertIn("Promise.allSettled", script)
 
