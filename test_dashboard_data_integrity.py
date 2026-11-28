@@ -22,13 +22,13 @@ class DashboardDataIntegrityTests(unittest.TestCase):
                 self.assertIn(fragment, self.script)
 
     def test_selected_project_rejects_cross_project_operations(self):
-        self.assertIn("items.some(item => String(item.project_id) !== id)", self.script)
+        self.assertIn("String(x.project_id) === id", self.script)
         self.assertIn("Invalid operation response. No operations displayed.", self.script)
 
     def test_initial_activity_response_validated(self):
         self.assertIn("Invalid activity response. No history displayed.", self.script)
         self.assertIn("Number.isSafeInteger(data.total)", self.script)
-        self.assertIn("data.activities.length > 50", self.script)
+        self.assertIn("d.activities.length <= limit", self.script)
 
     def test_operation_refresh_rejects_malformed_lists(self):
         self.assertIn('throw new Error("Invalid operation listing")', self.script)
