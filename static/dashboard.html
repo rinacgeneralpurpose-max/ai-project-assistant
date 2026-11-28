@@ -40,5 +40,11 @@
 <label for="operationFilter">Filter loaded operations</label><select id="operationFilter"><option value="">All states</option><option value="recovery">Recovery required</option><option value="reviewed">Recovery reviewed</option></select>
 <button id="refreshOperations" type="button" class="secondary" disabled>Refresh operations</button>
 <p id="operationFilterMeta"></p></section></div>
+<section class="panel" id="globalOperationPanel" hidden aria-label="Global operation audit details">
+<h2>Selected operation audit</h2><button id="closeGlobalOperation" type="button" class="secondary">Close audit</button>
+<p id="globalOperationStatus" role="status" aria-live="polite"></p>
+<dl id="globalOperationSummary"></dl><h3>Audit events</h3><ol id="globalOperationEvents"></ol>
+<h3>Recovery review</h3><dl id="globalOperationRecovery"></dl>
+</section>
 <footer>Authenticated GET requests and validation-only review requests. CSV export is local; no project updates or writes.</footer></main>
 <script src="/static/dashboard.js" defer></script></body></html>
