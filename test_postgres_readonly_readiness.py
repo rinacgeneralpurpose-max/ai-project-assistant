@@ -17,6 +17,8 @@ class Cursor:
         if params is not None:
             assert isinstance(params, tuple)
     def fetchone(self):
+        if "has_table_privilege" in self.query:
+            return (True, self.writable)
         if "transaction_read_only" in self.query:
             return ("on",)
         return (True, False, False, False, False)
