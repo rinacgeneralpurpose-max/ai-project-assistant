@@ -9,8 +9,9 @@ from urllib.parse import quote
 
 from projects_readonly import HEADERS
 from sheets_readonly import REQUIRED
+from activity_write_security import (dedicated_writer_session, target_sheet,
+                                     require_write_permission, project_allowlist)
 
-SCOPE = ("https://www.googleapis.com/auth/spreadsheets",)
 ALLOWED_FIELDS = ("Current Stage", "Opportunity Status", "Latest Update",
                   "Next Action", "Next Due Date")
 
@@ -23,21 +24,6 @@ class SheetConfigurationError(RuntimeError):
     pass
 
 
-def _require_sheet():
-    expected = os.environ.get("GOOGLE_SHEET_ID", "")
-    writer_sheet = os.environ.get("ACTIVITY_WRITE_GOOGLE_SHEET_ID", "")
-    if not expected or not writer_sheet or expected != writer_sheet:
-        raise SheetConfigurationError("Dedicated write target must match existing read-only Sheet")
-    return writer_sheet
-
-
-def _client():
-    from google.auth import default
-    from google.auth.transport.requests import AuthorizedSession
-    credentials, _ = default(scopes=list(SCOPE))
-    return AuthorizedSession(credentials)
-
-
 def _read_response(response):
     response.raise_for_status()
     result = response.json()
@@ -48,8 +34,8 @@ def _read_response(response):
 
 class ActivitySheetWriter:
     def __init__(self, *, session=None, spreadsheet_id=None):
-        self.spreadsheet_id = spreadsheet_id or _require_sheet()
-        self.session = session if session is not None else _client()
+        self.spreadsheet_id = spreadsheet_id or target_sheet()
+        self.session = session if session is not None else dedicated_writer_session()
         self.base = "https://sheets.googleapis.com/v4/spreadsheets/" + quote(
             self.spreadsheet_id, safe="")
 
@@ -89,7 +75,38 @@ class ActivitySheetWriter:
                 raise SheetConflict("Project changed since activity was submitted")
         return current
 
+    def preflight(self):
+        """Read-only verification of the write identity, target, tab schemas and canaries.
+
+        This method never sends a POST or modifies a spreadsheet.
+        """
+        if target_sheet() != self.spreadsheet_id:
+            raise SheetConfigurationError("Unexpected target spreadsheet")
+        sheet_ids = self._sheets()
+        master = self._rows("'Project Master'!A:N")
+        history = self._rows("'Activity History'!A1:K1")
+        if not master or master[0][:len(HEADERS)] != HEADERS:
+            raise SheetConflict("Project Master schema changed")
+        if not history or history[0][:len(REQUIRED["Activity History"])] != REQUIRED["Activity History"]:
+            raise SheetConflict("Activity History schema changed")
+        allowlisted = project_allowlist()
+        if not allowlisted:
+            raise SheetConfigurationError("No project canary list configured")
+        counts = {pid: 0 for pid in allowlisted}
+        for row in master[1:]:
+            if row and str(row[0]).strip() in counts:
+                counts[str(row[0]).strip()] += 1
+        if not all(count == 1 for count in counts.values()):
+            raise SheetConflict("A canary Project ID is absent or duplicated")
+        return {"status": "ready", "tab_schema": True, "canary_ids_valid": True,
+                "writer_read_access": True, "external_writes_performed": False}
+
     def batch_update(self, record):
+        try:
+            if require_write_permission(record["project_id"]) != self.spreadsheet_id:
+                raise SheetConfigurationError("Writer target mismatch")
+        except (KeyError, TypeError):
+            raise SheetConfigurationError("Invalid write request")
         sheets = self._sheets()
         row_number, current = self.project_row(record["project_id"])
         for field, expected in record["expected_values"].items():
@@ -101,6 +118,12 @@ class ActivitySheetWriter:
         if not activity_headers or activity_headers[0][:len(REQUIRED["Activity History"])] != REQUIRED["Activity History"]:
             raise SheetConflict("Activity History schema changed")
         changes = record["changes"]
+        # A pre-existing activity ID is a possible old/in-flight write.
+        # Fail closed without replay. The calling service retains a recovery lock.
+        history_ids = self._rows("'Activity History'!A:A")
+        if any(row and str(row[0]).strip() == str(record["submission_id"])
+               for row in history_ids[1:]):
+            raise SheetConflict("Activity ID already exists; reconciliation required")
         project = sheets["Project Master"]
         requests = []
         for field in ALLOWED_FIELDS:
@@ -157,9 +180,23 @@ class ActivitySheetWriter:
         rows = self._rows("'Activity History'!A:K")
         if not rows or rows[0][:len(REQUIRED["Activity History"])] != REQUIRED["Activity History"]:
             raise SheetConflict("Activity History schema changed")
-        hits = sum(1 for row in rows[1:] if row and str(row[0]) == record["submission_id"])
-        if hits != 1:
+        hits = [row for row in rows[1:]
+                if row and str(row[0]).strip() == str(record["submission_id"])]
+        if len(hits) != 1:
             return False
+        row = (hits[0] + [""] * len(REQUIRED["Activity History"]))[
+            :len(REQUIRED["Activity History"])]
+        # Require a verifiable row from this exact activity submission.
+        # Matching the UUID alone does not prove the intended changes landed.
+        if (row[2] != record["project_id"] or
+                row[4] != "Reviewed activity" or
+                row[5] != record["transcript"] or
+                row[10] != record["requester_sub"]):
+            return False
+        for field, index in (("Current Stage", 3), ("Latest Update", 6),
+                             ("Next Action", 7), ("Next Due Date", 9)):
+            if field in record["changes"] and row[index] != record["changes"][field]:
+                return False
         _, current = self.project_row(record["project_id"])
         return all(current.get(field, "") == value
                    for field, value in record["changes"].items())

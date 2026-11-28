@@ -10,6 +10,8 @@ from datetime import datetime
 from activity_auth import require_role
 from activity_store import ActivityStore, ActivityConflict, payload_digest
 from activity_sheets import ActivitySheetWriter, SheetConflict
+from activity_write_security import (write_switches_configured,
+                                     require_write_permission, WriterConfigurationError)
 from update_preview import preview_update
 
 MAX_NOTE = 1000
@@ -20,8 +22,8 @@ class WorkflowDisabled(RuntimeError):
 
 
 def write_enabled():
-    return (os.environ.get("ACTIVITY_WORKFLOW_ENABLED", "").lower() == "true"
-            and os.environ.get("ACTIVITY_SHEETS_WRITE_ENABLED", "").lower() == "true")
+    # A boolean switch alone is never sufficient to make writes possible.
+    return write_switches_configured()
 
 
 class ActivityWorkflow:
@@ -142,6 +144,10 @@ class ActivityWorkflow:
             raise ActivityConflict("Activity not approved or already being processed")
         if record["requester_sub"] == identity.subject:
             raise ActivityConflict("Requester cannot apply own activity")
+        try:
+            require_write_permission(record["project_id"])
+        except WriterConfigurationError:
+            raise WorkflowDisabled("Project is not authorized for activity writing") from None
         # Snapshot recheck occurs before acquiring the permanent in-flight
         # project fence. This stage has not sent any external mutation.
         writer = self.writer_factory()
@@ -185,6 +191,10 @@ class ActivityWorkflow:
             raise ActivityConflict("Independent recovery reviewer required")
         if record["status"] not in ("applying", "reconciliation_required"):
             raise ActivityConflict("Activity has no unresolved external outcome")
+        try:
+            require_write_permission(record["project_id"])
+        except WriterConfigurationError:
+            raise WorkflowDisabled("Project is not authorized for recovery") from None
         if not self.writer_factory().verify_applied(record):
             raise ActivityConflict("Google Sheets does not positively confirm application")
         updated = self.store.recover_confirmed(submission_id=submission_id,

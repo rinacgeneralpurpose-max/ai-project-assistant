@@ -11,6 +11,7 @@ from activity_auth import enabled as activity_enabled, verify_google_token, veri
 from activity_workflow import ActivityWorkflow, write_enabled, WorkflowDisabled
 from activity_store import ActivityConflict, ActivityMissing, ActivityForbidden
 from activity_sheets import SheetConflict, SheetConfigurationError
+from activity_writer_preflight import assess as activity_writer_preflight
 
 app = Flask(__name__)
 
@@ -300,6 +301,15 @@ def activity_me_api():
                 "roles": sorted(identity.roles),
                 "sheets_writes_enabled": write_enabled()}
     return _activity_call(details)
+
+
+@app.get("/api/activity/writer-preflight")
+def activity_writer_preflight_api():
+    """Authenticated, read-only inspection of dedicated writer configuration."""
+    def inspect():
+        _activity_identity("applier")
+        return activity_writer_preflight()
+    return _activity_call(inspect)
 
 
 @app.get("/api/activity/requests")

@@ -1,5 +1,6 @@
 """Offline activity domain, actor separation and Sheets atomicity tests."""
 import os
+import json
 import unittest
 from unittest.mock import patch
 from uuid import uuid4
@@ -15,6 +16,20 @@ from sheets_readonly import REQUIRED
 def actor(sub, *roles):
     return Identity(sub, frozenset(roles))
 
+
+WRITER_TEST_EMAIL = "writer@sample-project.iam.gserviceaccount.com"
+WRITER_TEST_ENV = {
+    "ACTIVITY_WRITE_PROJECT_IDS": "1",
+    "ACTIVITY_WRITE_GOOGLE_SHEET_ID": "test-sheet-id",
+    "GOOGLE_SHEET_ID": "test-sheet-id",
+    "ACTIVITY_WRITER_EXPECTED_EMAIL": WRITER_TEST_EMAIL,
+    "ACTIVITY_WRITER_SERVICE_ACCOUNT_JSON": json.dumps({
+        "type": "service_account",
+        "client_email": WRITER_TEST_EMAIL,
+        "token_uri": "https://oauth2.googleapis.com/token",
+        "private_key": "-----BEGIN PRIVATE KEY-----\\nUNIT_TEST_ONLY\\n-----END PRIVATE KEY-----"
+    }),
+}
 
 PROJECT = {"Project ID": "1", "Client": "Example", "Owner": "Asha",
            "Current Stage": "Design", "Next Action": "Call client"}
@@ -111,6 +126,9 @@ def preview(payload):
 
 class ActivityWorkflowDomainTests(unittest.TestCase):
     def setUp(self):
+        self.write_env = patch.dict(os.environ, WRITER_TEST_ENV)
+        self.write_env.start()
+        self.addCleanup(self.write_env.stop)
         self.store = FakeStore()
         self.writer = FakeWriter()
         self.workflow = ActivityWorkflow(
@@ -275,7 +293,8 @@ class SheetsBatchTests(unittest.TestCase):
                   "transcript": "Client meeting", "requester_sub": "requester",
                   "changes": {"Next Action": "Send quotation"},
                   "expected_values": {"Next Action": "Call client"}}
-        result = writer.batch_update(record)
+        with patch.dict(os.environ, {**WRITER_TEST_ENV, "ACTIVITY_WORKFLOW_ENABLED": "true", "ACTIVITY_SHEETS_WRITE_ENABLED": "true"}):
+            result = writer.batch_update(record)
         self.assertTrue(result["confirmed"])
         self.assertEqual(session.post_calls, 1)
         requests = session.post_body["requests"]
