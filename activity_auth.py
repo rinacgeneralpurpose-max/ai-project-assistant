@@ -33,10 +33,17 @@ def allowed(role):
             if subject.strip()}
 
 
-def verify_google_token(token, *, verifier=None):
+def verify_google_subject(token, *, verifier=None):
+    """Verify a Google ID token and return its immutable subject.
+
+    Enrollment does not require pre-existing allowlists or an enabled workflow.
+    This permits an administrator to collect Google sub values securely before
+    enabling any privileged activity endpoints. The caller authenticates itself;
+    no lookup of other people's identities is available.
+    """
     audience = os.environ.get("ACTIVITY_GOOGLE_CLIENT_ID", "")
-    if not enabled() or not audience:
-        raise IdentityDenied("Activity workflow is disabled or not configured")
+    if not audience:
+        raise IdentityDenied("Google Sign-In client is not configured")
     if not isinstance(token, str) or not token or len(token) > 12000:
         raise IdentityDenied("Valid identity token required")
     try:
@@ -56,6 +63,13 @@ def verify_google_token(token, *, verifier=None):
     subject = claims.get("sub")
     if not isinstance(subject, str) or not subject or len(subject) > 200:
         raise IdentityDenied("Invalid account subject")
+    return subject
+
+
+def verify_google_token(token, *, verifier=None):
+    if not enabled():
+        raise IdentityDenied("Activity workflow is disabled")
+    subject = verify_google_subject(token, verifier=verifier)
     roles = frozenset(role for role in ("requester", "reviewer", "applier", "recovery")
                       if subject in allowed(role))
     if not roles:
