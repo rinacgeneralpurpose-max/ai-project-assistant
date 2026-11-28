@@ -271,10 +271,10 @@
         if (activeRecognition === recognition) activeRecognition = null;
         $("dictate").textContent = "Dictate (optional)";
       };
-      recognition.start();
       activeRecognition = recognition;
       $("dictate").textContent = "Stop dictation";
       text("speechStatus", "Starting microphone recognition…");
+      recognition.start();
     } catch (error) {
       activeRecognition = null;
       $("dictate").textContent = "Dictate (optional)";
