@@ -57,7 +57,7 @@
     }
   }
   async function get(path, token) {
-    const {body} = await requestJson(path, token);
+    const {body} = await requestJson(path, token, {method: "GET"});
     return body;
   }
   function refreshFilterOptions() {
