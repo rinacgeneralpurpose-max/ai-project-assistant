@@ -9,6 +9,7 @@
   let requestKey = null;
   let requestInFlight = false;
   let generation = 0;
+  let activeRecognition = null;
   const text = (id, value) => { $(id).textContent = String(value ?? ""); };
   const add = (node, tag, value) => {
     const el = document.createElement(tag);
@@ -217,74 +218,160 @@
   $("recover").addEventListener("click", () =>
     decision("/reconcile", {decision:"confirm_applied",evidence:$("reviewNote").value.trim()},
       "Release recovery hold ONLY if Google Sheets positively confirms the update and activity record?"));
+  function speechError(error) {
+    const reasons = {
+      "not-allowed": "Microphone access was denied. Allow microphone access for this site in browser and Windows privacy settings.",
+      "service-not-allowed": "The browser blocked its speech recognition service. Try Chrome or Edge, or Windows + H.",
+      "audio-capture": "No working microphone was detected. Check the input device and Windows sound settings.",
+      "network": "The browser speech service could not be reached. Brave may block this service; try Chrome, Edge, or Windows + H.",
+      "no-speech": "No speech was detected. Check microphone input and try again.",
+      "language-not-supported": "That recognition language is unsupported. Switch English/Hindi or use Windows + H.",
+      "aborted": "Dictation was stopped."
+    };
+    return reasons[error] || "Speech recognition failed (" + String(error || "unknown") +
+      "). Use Windows + H or type the notes.";
+  }
   $("dictate").addEventListener("click", () => {
+    if (activeRecognition) {
+      activeRecognition.stop();
+      return;
+    }
     const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!Recognition) {
-      text("submitStatus", "Browser speech recognition is unavailable. Type the notes instead.");
+      text("speechStatus", "This browser does not offer speech recognition. Select the notes field and press Windows + H.");
       return;
     }
     if (!window.confirm("Browser speech recognition may send audio to the browser provider. Begin dictation?"))
       return;
-    const recognition = new Recognition();
-    recognition.lang = $("voiceLanguage").value;
-    recognition.interimResults = false;
-    recognition.continuous = false;
-    recognition.onresult = event => {
-      const heard = Array.from(event.results)
-        .map(r => r[0]?.transcript || "").join(" ").trim();
-      if (heard) {
-        $("activityText").value = ($("activityText").value + " " + heard)
-          .trim().slice(0,4000);
-        $("activityText").dispatchEvent(new Event("input"));
-      }
-    };
-    recognition.onerror = () => text("submitStatus", "Dictation failed; use typed notes.");
-    recognition.start();
+    let recognition;
+    try {
+      recognition = new Recognition();
+      recognition.lang = $("voiceLanguage").value;
+      recognition.interimResults = false;
+      recognition.continuous = false;
+      recognition.onstart = () => {
+        activeRecognition = recognition;
+        $("dictate").textContent = "Stop dictation";
+        text("speechStatus", "Listening… speak into your microphone.");
+      };
+      recognition.onresult = event => {
+        const heard = Array.from(event.results)
+          .map(r => r[0]?.transcript || "").join(" ").trim();
+        if (heard) {
+          $("activityText").value = ($("activityText").value + " " + heard)
+            .trim().slice(0,4000);
+          $("activityText").dispatchEvent(new Event("input"));
+          text("speechStatus", "Dictation inserted into activity notes; review the transcription before submitting.");
+        }
+      };
+      recognition.onerror = event => {
+        text("speechStatus", speechError(event.error));
+      };
+      recognition.onend = () => {
+        if (activeRecognition === recognition) activeRecognition = null;
+        $("dictate").textContent = "Dictate (optional)";
+      };
+      recognition.start();
+      activeRecognition = recognition;
+      $("dictate").textContent = "Stop dictation";
+      text("speechStatus", "Starting microphone recognition…");
+    } catch (error) {
+      activeRecognition = null;
+      $("dictate").textContent = "Dictate (optional)";
+      text("speechStatus", "Cannot start browser dictation (" +
+        String(error?.name || "unsupported") +
+        "). Check microphone permission or use Windows + H.");
+    }
   });
   async function init() {
     try {
       const config = await api("/api/activity/config", "GET", null, "");
       sheetsEnabled = config.sheets_writes_enabled === true;
+      const missing = [];
+      if (!config.google_client_id) missing.push("ACTIVITY_GOOGLE_CLIENT_ID");
+      if (!config.database_configured) missing.push("ACTIVITY_DATABASE_URL");
+      if (!config.requester_allowlist_configured) missing.push("ACTIVITY_REQUESTER_SUBJECTS");
+      if (!config.reviewer_allowlist_configured) missing.push("ACTIVITY_REVIEWER_SUBJECTS");
+      if (!config.enabled) missing.push("ACTIVITY_WORKFLOW_ENABLED=true");
       text("mode", config.enabled ?
         (sheetsEnabled ? "Controlled Sheets writing ENABLED — reviewed requests only" :
-          "Activity queue available; Google Sheets writing DISABLED") :
+          "Activity queue enabled; Google Sheets writing DISABLED") :
         "Activity workflow is disabled until server configuration is completed.");
-      if (!config.enabled || !config.google_client_id) return;
+      text("setupHelp", missing.length ?
+        "Render setup pending: " + missing.join(", ") +
+        ". Configure values privately in Render; keep ACTIVITY_SHEETS_WRITE_ENABLED=false." :
+        "Identity and database configuration are present. Google Sheets writes remain disabled unless separately authorized.");
+      if (!config.google_client_id) {
+        text("identityHelp", "Google Sign-In cannot appear until ACTIVITY_GOOGLE_CLIENT_ID is configured. Create a Google OAuth Web application client with this site's HTTPS origin.");
+        return;
+      }
+      text("identityHelp", "Google Sign-In is available for verified identity enrollment. Signing in does not grant activity permissions.");
+      let rendered = false;
       const configureGoogle = () => {
-        if (!window.google?.accounts?.id) {
-          text("mode", "Google Sign-In library unavailable.");
-          return;
-        }
-        window.google.accounts.id.initialize({
-          client_id: config.google_client_id,
-          callback: async response => {
-            clearSession();
-            const gen = generation;
-            idToken = response.credential || "";
-            if (!idToken) return;
-            try {
-              const me = await api("/api/activity/me");
-              if (gen !== generation) return;
-              subject = me.subject;
-              roles = new Set(me.roles || []);
-              text("who", "Verified account: " + subject + " | Roles: " +
-                [...roles].join(", "));
-              updateControls();
-              await refresh();
-            } catch (_) {
-              if (gen === generation) {
-                clearSession();
-                text("who", "Account not allowlisted or sign-in expired.");
+        if (rendered) return true;
+        if (!window.google?.accounts?.id) return false;
+        try {
+          window.google.accounts.id.initialize({
+            client_id: config.google_client_id,
+            callback: async response => {
+              clearSession();
+              const gen = generation;
+              idToken = response.credential || "";
+              if (!idToken) return;
+              try {
+                const enrollment = await api("/api/activity/identity");
+                if (gen !== generation) return;
+                subject = enrollment.subject;
+                text("who", "Verified Google subject: " + subject);
+                text("identityHelp", "To authorize this account, copy its subject privately to the appropriate ACTIVITY_*_SUBJECTS allowlist in Render.");
+                if (config.enabled && config.database_configured) {
+                  try {
+                    const me = await api("/api/activity/me");
+                    if (gen !== generation) return;
+                    roles = new Set(me.roles || []);
+                    text("who", "Verified Google subject: " + subject +
+                      " | Roles: " + [...roles].join(", "));
+                    text("identityHelp", "Signed in with authorized activity roles. Your Google ID token remains in memory only.");
+                    await refresh();
+                  } catch (_) {
+                    if (gen === generation)
+                      text("identityHelp", "Google identity verified, but activity access is not enabled for this account. Configure its subject allowlist privately in Render.");
+                  }
+                }
+                updateControls();
+              } catch (_) {
+                if (gen === generation) {
+                  clearSession();
+                  text("identityHelp", "Google identity verification failed. Check OAuth client ID, origin and browser privacy settings.");
+                }
               }
             }
-          }
-        });
-        window.google.accounts.id.renderButton($("googleButton"),
-          {theme:"outline",size:"large",text:"signin_with",shape:"rectangular"});
+          });
+          window.google.accounts.id.renderButton($("googleButton"),
+            {theme:"outline",size:"large",text:"signin_with",shape:"rectangular"});
+          rendered = true;
+          return true;
+        } catch (_) {
+          text("identityHelp", "Google Sign-In could not initialize. Check OAuth origin and browser privacy settings.");
+          return false;
+        }
       };
-      if (window.google?.accounts?.id) configureGoogle();
-      else $("gisScript").addEventListener("load", configureGoogle, {once:true});
-    } catch (_) { text("mode", "Unable to load activity configuration."); }
+      if (!configureGoogle()) {
+        const script = $("gisScript");
+        script.addEventListener("load", () => {
+          if (!configureGoogle()) text("identityHelp", "Google Sign-In could not load. Check Brave Shields or try Chrome/Edge.");
+        }, {once:true});
+        script.addEventListener("error", () =>
+          text("identityHelp", "Google Sign-In script was blocked. Check Brave Shields, network access or use Chrome/Edge."), {once:true});
+        setTimeout(() => {
+          if (!rendered)
+            text("identityHelp", "Google Sign-In did not initialize. Check browser privacy settings or try Chrome/Edge.");
+        }, 8000);
+      }
+    } catch (_) {
+      text("mode", "Unable to load activity configuration.");
+      text("setupHelp", "Check the service deployment and /api/activity/config endpoint.");
+    }
   }
   updateControls();
   init();
