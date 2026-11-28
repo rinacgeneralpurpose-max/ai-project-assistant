@@ -173,6 +173,102 @@
     $("projectDetail").replaceChildren();
     clearList("projectActivities"); clearList("projectOperations");
   });
+  function clearDraft() {
+    for (const id of ["draftTranscript", "draftStage", "draftStatus", "draftLatest", "draftAction", "draftDue"])
+      $(id).value = "";
+    $("draftStatusMessage").textContent = "";
+    $("draftPreview").replaceChildren();
+  }
+  $("clearDraft").addEventListener("click", clearDraft);
+  $("previewDraft").addEventListener("click", async () => {
+    if (!key || !selectedProjectId) return;
+    const token = key, gen = generation, selected = selectionGeneration;
+    const changes = {};
+    for (const [id, field] of [
+      ["draftStage", "Current Stage"], ["draftStatus", "Opportunity Status"],
+      ["draftLatest", "Latest Update"], ["draftAction", "Next Action"]]) {
+      if ($(id).value.trim()) changes[field] = $(id).value.trim();
+    }
+    if ($("draftDue").value) {
+      const [year, month, day] = $("draftDue").value.split("-");
+      changes["Next Due Date"] = day + "/" + month + "/" + year;
+    }
+    const transcript = $("draftTranscript").value.trim();
+    $("draftPreview").replaceChildren();
+    if (!transcript || !Object.keys(changes).length) {
+      $("draftStatusMessage").textContent = "Activity notes and at least one proposed change are required.";
+      return;
+    }
+    $("draftStatusMessage").textContent = "Validating draft; no data will be saved...";
+    try {
+      const response = await fetch("/api/updates/preview", {
+        method: "POST", credentials: "same-origin", cache: "no-store",
+        headers: {"X-API-Key": token, "Content-Type": "application/json"},
+        body: JSON.stringify({project_id: selectedProjectId, transcript, changes})
+      });
+      const result = await response.json();
+      if (gen !== generation || selected !== selectionGeneration) return;
+      if (!response.ok || result.status !== "review_required" || result.writes_enabled !== false) {
+        $("draftStatusMessage").textContent = "Preview rejected (" + response.status + "). No changes saved.";
+        return;
+      }
+      $("draftStatusMessage").textContent = "Preview validated. Not submitted, approved, or saved.";
+      const dl = document.createElement("dl");
+      Object.entries(result.proposed_changes || {}).forEach(([name, values]) => {
+        const wrapper = document.createElement("div");
+        add(wrapper, "dt", name);
+        add(wrapper, "dd", "Current: " + String(values.current ?? ""));
+        add(wrapper, "dd", "Proposed: " + String(values.proposed ?? ""));
+        dl.appendChild(wrapper);
+      });
+      $("draftPreview").appendChild(dl);
+    } catch (_) {
+      if (gen === generation && selected === selectionGeneration)
+        $("draftStatusMessage").textContent = "Preview service unavailable. No changes saved.";
+    }
+  });
+  $("moreProjectActivities").addEventListener("click", async () => {
+    if (!key || !selectedProjectId || activityOffset >= activityTotal) return;
+    const gen = generation, selected = selectionGeneration;
+    $("moreProjectActivities").disabled = true;
+    try {
+      const data = await get("/api/activities?limit=50&offset=" + activityOffset +
+        "&project_id=" + encodeURIComponent(selectedProjectId), key);
+      if (gen !== generation || selected !== selectionGeneration) return;
+      const rows = data.activities || [];
+      rows.forEach(item => add($("projectActivities"), "li",
+        Object.entries(item).filter(([,v]) => v != null && String(v).trim())
+          .map(([k,v]) => k + ": " + v).join(" | ")));
+      activityOffset += rows.length;
+      activityTotal = Number(data.total) || activityTotal;
+      if (!rows.length) activityOffset = activityTotal;
+      $("detailStatus").textContent = activityOffset + " of " + activityTotal + " activities loaded";
+      $("moreProjectActivities").disabled = activityOffset >= activityTotal;
+    } catch (_) {
+      if (gen === generation && selected === selectionGeneration)
+        $("detailStatus").textContent = "Could not load more activities.";
+    }
+  });
+  $("exportProjects").addEventListener("click", () => {
+    if (!key) return;
+    const headers = ["Project ID", "Client", "Project Name", "Location", "Application",
+      "Product", "Current Stage", "Opportunity Status", "Owner", "Latest Update",
+      "Next Action", "Next Due Date", "Order Value INR", "Last Updated"];
+    const cell = value => {
+      let text = String(value ?? "");
+      // Prevent spreadsheet formula execution, including leading whitespace/control prefixes.
+      if (/^[\\s\\u0000-\\u001f]*[=+@-]/.test(text)) text = "'" + text;
+      return '"' + text.replace(/"/g, '""') + '"';
+    };
+    const rows = [headers, ...visibleProjects().map(p => headers.map(h => p[h] ?? ""))];
+    const csv = "\\uFEFF" + rows.map(row => row.map(cell).join(",")).join("\\r\\n");
+    const url = URL.createObjectURL(new Blob([csv], {type:"text/csv;charset=utf-8"}));
+    const link = document.createElement("a");
+    link.href = url; link.download = "project-dashboard-loaded.csv";
+    document.body.appendChild(link); link.click(); link.remove();
+    URL.revokeObjectURL(url);
+    say("Exported " + (rows.length - 1) + " filtered, loaded projects. This is not a full-database export.");
+  });
   function reset() {
     generation++;
     selectionGeneration++;
