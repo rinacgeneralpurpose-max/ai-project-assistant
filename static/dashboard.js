@@ -13,6 +13,7 @@
   let signedReview = null;
   let draftRevision = 0;
   let operationGeneration = 0;
+  let globalOperationGeneration = 0;
   let operationRows = [];
   const say = message => { $("message").textContent = message; };
   const add = (parent, tag, value) => {
@@ -126,7 +127,7 @@
     button.type = "button";
     button.className = "operation-open";
     button.textContent = operationLabel(operation);
-    button.addEventListener("click", () => openOperation(operation));
+    button.addEventListener("click", () => openOperation(operation, parent.id === "operations"));
     li.appendChild(button);
     parent.appendChild(li);
   }
@@ -161,25 +162,38 @@
     $("operationDetailStatus").textContent = "";
   }
   $("closeOperationDetail").addEventListener("click", closeOperation);
-  async function openOperation(operation) {
+  function closeGlobalOperation() {
+    globalOperationGeneration++;
+    $("globalOperationPanel").hidden = true;
+    $("globalOperationSummary").replaceChildren();
+    $("globalOperationRecovery").replaceChildren();
+    clearList("globalOperationEvents");
+    $("globalOperationStatus").textContent = "";
+  }
+  $("closeGlobalOperation").addEventListener("click", closeGlobalOperation);
+  async function openOperation(operation, global = false) {
     if (!key) return;
-    const project = projects.find(p => String(p["Project ID"]) === String(operation.project_id));
-    if (project && selectedProjectId !== String(operation.project_id)) {
-      await selectProject(project);
-    }
-    if (selectedProjectId !== String(operation.project_id)) {
-      say("Load the matching project page before opening its operation audit.");
-      return;
-    }
-    const gen = generation, sel = selectionGeneration, opGen = ++operationGeneration, token = key;
-    $("operationDetailPanel").hidden = false;
-    $("operationSummary").replaceChildren();
-    $("operationRecovery").replaceChildren();
-    clearList("operationEvents");
-    $("operationDetailStatus").textContent = "Loading authenticated audit trail...";
+    // Global operations must be inspectable even when the corresponding project
+    // is not present in the paginated Project Master results.
+    if (!global && selectedProjectId !== String(operation.project_id)) return;
+    const gen = generation, sel = selectionGeneration;
+    const opGen = global ? ++globalOperationGeneration : ++operationGeneration;
+    const token = key;
+    const prefix = global ? "globalOperation" : "operation";
+    const panel = $(global ? "globalOperationPanel" : "operationDetailPanel");
+    const summary = $(prefix + "Summary");
+    const recovery = $(prefix + "Recovery");
+    const eventsList = $(prefix + "Events");
+    const status = $(prefix + (global ? "Status" : "DetailStatus"));
+    panel.hidden = false;
+    summary.replaceChildren(); recovery.replaceChildren(); eventsList.replaceChildren();
+    status.textContent = "Loading authenticated audit trail...";
+    const current = () => gen === generation &&
+      (global ? opGen === globalOperationGeneration :
+        sel === selectionGeneration && opGen === operationGeneration);
     try {
       const data = await get("/api/operations/" + encodeURIComponent(operation.operation_id), token);
-      if (gen !== generation || sel !== selectionGeneration || opGen !== operationGeneration) return;
+      if (!current()) return;
       if (data.writes_enabled !== false || data.operation_id !== operation.operation_id ||
           String(data.project_id) !== String(operation.project_id)) {
         throw new Error("Operation identity mismatch");
@@ -187,22 +201,20 @@
       for (const [label, value] of [
         ["Operation ID", data.operation_id], ["Project ID", data.project_id],
         ["State", data.state], ["Recovery required", data.recovery_required ? "Yes" : "No"]
-      ]) addDetail($("operationSummary"), label, value);
+      ]) addDetail(summary, label, value);
       const events = Array.isArray(data.audit_events) ? data.audit_events : [];
-      events.forEach(event => add($("operationEvents"), "li",
+      events.forEach(event => add(eventsList, "li",
         [event.occurred_at, event.event_type].filter(Boolean).join(" | ")));
-      if (!events.length) add($("operationEvents"), "li", "No audit events returned");
+      if (!events.length) add(eventsList, "li", "No audit events returned");
       if (data.recovery_review) {
-        addDetail($("operationRecovery"), "Decision", data.recovery_review.decision);
-        addDetail($("operationRecovery"), "Recorded at", data.recovery_review.created_at);
-      } else addDetail($("operationRecovery"), "Review", "No recovery review recorded");
-      $("operationDetailStatus").textContent = "Audit loaded; showing up to 100 events. Read-only.";
+        addDetail(recovery, "Decision", data.recovery_review.decision);
+        addDetail(recovery, "Recorded at", data.recovery_review.created_at);
+      } else addDetail(recovery, "Review", "No recovery review recorded");
+      status.textContent = "Audit loaded; showing up to 100 events. Read-only.";
     } catch (_) {
-      if (gen === generation && sel === selectionGeneration && opGen === operationGeneration) {
-        $("operationSummary").replaceChildren();
-        $("operationRecovery").replaceChildren();
-        clearList("operationEvents");
-        $("operationDetailStatus").textContent = "Audit unavailable or inconsistent. No data changed.";
+      if (current()) {
+        summary.replaceChildren(); recovery.replaceChildren(); eventsList.replaceChildren();
+        status.textContent = "Audit unavailable or inconsistent. No data changed.";
       }
     }
   }
@@ -334,7 +346,7 @@
       $("reviewStatus").textContent = "Signed review prepared, expires " +
         new Date(body.expires_at * 1000).toLocaleString() + ". Validation only; no write will occur.";
     } catch (_) {
-      if (gen === generation && sel === selectionGeneration)
+      if (gen === generation && sel === selectionGeneration && rev === draftRevision)
         discardReview("Review endpoint unavailable. No changes saved.");
     }
   });
@@ -357,7 +369,7 @@
         ? "Approval validated against current project values. NO RECORD SAVED; writes remain disabled."
         : "Validation failed (" + code + "). Draft was not saved; prepare a new review.");
     } catch (_) {
-      if (gen === generation && sel === selectionGeneration)
+      if (gen === generation && sel === selectionGeneration && rev === draftRevision)
         discardReview("Approval validation unavailable. No changes saved.");
     }
   });
@@ -416,7 +428,7 @@
       });
       $("draftPreview").appendChild(dl);
     } catch (_) {
-      if (gen === generation && selected === selectionGeneration)
+      if (gen === generation && selected === selectionGeneration && rev === draftRevision)
         $("draftStatusMessage").textContent = "Preview service unavailable. No changes saved.";
     }
   });
@@ -466,6 +478,8 @@
     generation++;
     selectionGeneration++;
     selectedProjectId = "";
+    closeOperation();
+    closeGlobalOperation();
     clearDraft();
     $("detailPanel").hidden = true;
     $("projectDetail").replaceChildren();
