@@ -5,6 +5,7 @@ additional explicit opt-in and a dedicated writer credential.
 """
 import os
 import uuid
+from datetime import datetime
 
 from activity_auth import require_role
 from activity_store import ActivityStore, ActivityConflict, payload_digest
@@ -47,6 +48,17 @@ class ActivityWorkflow:
         if any(not isinstance(value, str) or len(value) > 1000
                for value in changes.values()):
             raise ValueError("Invalid change values")
+        if changes.get("Next Due Date"):
+            parsed = False
+            for fmt in ("%d/%m/%Y", "%d-%m-%Y", "%Y-%m-%d"):
+                try:
+                    datetime.strptime(changes["Next Due Date"], fmt)
+                    parsed = True
+                    break
+                except ValueError:
+                    pass
+            if not parsed:
+                raise ValueError("Next Due Date must be a valid DD/MM/YYYY or YYYY-MM-DD date")
         return project_id.strip(), transcript.strip(), changes
 
     def submit(self, identity, payload):
