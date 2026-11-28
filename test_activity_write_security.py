@@ -49,6 +49,7 @@ class AuditSession:
         self.reads = []
         self.duplicate = duplicate
         self.mismatch = mismatch
+        self.applied = False
         self.record = None
     def get(self, url, **kwargs):
         self.reads.append(url)
@@ -60,7 +61,7 @@ class AuditSession:
         if "Project%20Master" in url or "Project Master" in url:
             row = {key: "" for key in HEADERS}
             row.update({"Project ID": "1", "Client": "Client A",
-                        "Current Stage": "Design", "Next Action": "Call"})
+                        "Current Stage": "Design", "Next Action": "Send offer" if self.applied else "Call"})
             return FakeResponse({"values": [HEADERS, [row[key] for key in HEADERS]]})
         if "Activity%20History" in url or "Activity History" in url:
             if "A1:K1" in url or "A1%3AK1" in url:
@@ -190,6 +191,7 @@ class WriterGateTests(unittest.TestCase):
         session = AuditSession()
         activity = record()
         session.record = activity
+        session.applied = True
         writer = ActivitySheetWriter(session=session,
                                      spreadsheet_id=ENV["GOOGLE_SHEET_ID"])
         self.assertTrue(writer.verify_applied(activity))
