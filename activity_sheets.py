@@ -113,6 +113,16 @@ class ActivitySheetWriter:
                 "fields": "userEnteredValue"
             }})
         now = datetime.now(timezone.utc).isoformat()
+        # This is system metadata, not a client-editable field. Keep the
+        # dashboard's Last Updated column consistent with the applied activity.
+        requests.append({"updateCells": {
+            "start": {"sheetId": project, "rowIndex": row_number - 1,
+                      "columnIndex": HEADERS.index("Last Updated")},
+            "rows": [{"values": [{"userEnteredValue": {
+                "stringValue": datetime.now(timezone.utc).strftime("%d/%m/%Y")
+            }}]}],
+            "fields": "userEnteredValue"
+        }})
         activity = {
             "Activity ID": record["submission_id"],
             "Timestamp": now,
