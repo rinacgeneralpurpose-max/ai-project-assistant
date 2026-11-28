@@ -33,7 +33,8 @@
     const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
     try {
       const response = await fetch(path, {
-        method: options.method || "GET",
+        method: "GET",
+        ...(options.method === "POST" ? {method: "POST"} : {}),
         credentials: "same-origin",
         cache: "no-store",
         signal: controller.signal,
