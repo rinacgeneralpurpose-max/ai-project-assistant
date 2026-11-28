@@ -41,6 +41,34 @@ class LiveAcceptanceTests(unittest.TestCase):
         self.assertNotIn("synthetic", json.dumps(result))
         self.assertNotIn("private-test-key", json.dumps(result))
 
+    def test_strict_operations_acceptance_passes_when_available(self):
+        result = verify_live(key="private-test-key", opener=self.opener,
+                             require_operations=True)
+        self.assertEqual(result["status"], "pass")
+        self.assertEqual(result["checks"]["operations"], "pass")
+
+    def test_strict_operations_acceptance_rejects_unconfigured(self):
+        def unavailable(req, timeout):
+            if "/api/operations" in req.full_url:
+                return Response({"status": "unavailable"}, status=503)
+            return self.opener(req, timeout)
+        report = verify_live(key="private-test-key", opener=unavailable,
+                             require_operations=True)
+        self.assertEqual(report["status"], "fail")
+        self.assertEqual(report["checks"]["operations"], "not_configured")
+        legacy = verify_live(key="private-test-key", opener=unavailable)
+        self.assertEqual(legacy["status"], "pass")
+
+    def test_strict_operations_acceptance_rejects_writes_enabled(self):
+        def unsafe(req, timeout):
+            if "/api/operations" in req.full_url:
+                return Response({"writes_enabled": True, "operations": []})
+            return self.opener(req, timeout)
+        report = verify_live(key="private-test-key", opener=unsafe,
+                             require_operations=True)
+        self.assertEqual(report["status"], "fail")
+        self.assertEqual(report["checks"]["operations"], "fail")
+
     def test_missing_secret_rejected(self):
         with self.assertRaises(ValueError):
             verify_live(key="", opener=self.opener)
