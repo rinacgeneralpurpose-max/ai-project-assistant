@@ -7,6 +7,9 @@
   let projectTotal = 0;
   let generation = 0;
   let selectionGeneration = 0;
+  let selectedProjectId = "";
+  let activityOffset = 0;
+  let activityTotal = 0;
   const say = message => { $("message").textContent = message; };
   const add = (parent, tag, value) => {
     const el = document.createElement(tag);
@@ -24,11 +27,32 @@
       response.status === 503 ? "Service not configured (503)" : "API request failed (" + response.status + ")");
     return response.json();
   }
-  function renderProjects() {
+  function refreshFilterOptions() {
+    for (const [field, id] of [["Current Stage", "stageFilter"], ["Owner", "ownerFilter"]]) {
+      const select = $(id), previous = select.value;
+      const values = [...new Set(projects.map(p => String(p[field] || "").trim()).filter(Boolean))]
+        .sort((a, b) => a.localeCompare(b));
+      select.replaceChildren();
+      const all = document.createElement("option");
+      all.value = ""; all.textContent = "All " + (field === "Owner" ? "owners" : "stages");
+      select.appendChild(all);
+      values.forEach(v => { const opt = document.createElement("option");
+        opt.value = v; opt.textContent = v; select.appendChild(opt); });
+      select.value = values.includes(previous) ? previous : "";
+    }
+  }
+  function visibleProjects() {
     const q = $("filter").value.trim().toLowerCase();
+    return projects.filter(p =>
+      (!$("stageFilter").value || p["Current Stage"] === $("stageFilter").value) &&
+      (!$("ownerFilter").value || p["Owner"] === $("ownerFilter").value) &&
+      ["Project ID", "Client", "Project Name", "Current Stage", "Owner", "Next Action", "Next Due Date"]
+        .some(f => String(p[f] ?? "").toLowerCase().includes(q)));
+  }
+  function renderProjects() {
     const tbody = $("projects"); tbody.replaceChildren();
     const fields = ["Project ID", "Client", "Project Name", "Current Stage", "Owner", "Next Action", "Next Due Date"];
-    const visible = projects.filter(p => fields.some(f => String(p[f] ?? "").toLowerCase().includes(q)));
+    const visible = visibleProjects();
     visible.forEach(p => {
       const tr = document.createElement("tr");
       fields.forEach((f, i) => {
@@ -46,6 +70,7 @@
     });
     $("projectMeta").textContent = projects.length + " of " + projectTotal + " loaded; " + visible.length + " shown";
     $("more").disabled = !key || nextOffset >= projectTotal;
+    $("exportProjects").disabled = !key || !visible.length;
   }
   async function loadPage(token, gen) {
     const data = await get("/api/projects?limit=50&offset=" + nextOffset, token);
@@ -55,6 +80,7 @@
     nextOffset += data.projects.length;
     projectTotal = data.total;
     if (!data.projects.length) nextOffset = projectTotal;
+    refreshFilterOptions();
     renderProjects();
   }
   function renderDashboard(d) {
@@ -69,6 +95,12 @@
     (d.overdue || []).slice(0,30).forEach(x =>
       add($("due"), "li", [x.client, x.project_name, x.next_action, x.next_due_date].filter(Boolean).join(" | ")));
     if (!(d.overdue || []).length) add($("due"), "li", "No overdue actions reported");
+    for (const [id, items] of [["dueToday", d.due_today || []], ["upcomingActions", d.upcoming || []]]) {
+      clearList(id);
+      items.slice(0, 50).forEach(x => add($(id), "li",
+        [x.client, x.project_name, x.next_action, x.next_due_date].filter(Boolean).join(" | ")));
+      if (!items.length) add($(id), "li", "No actions reported");
+    }
   }
   function renderActivities(d) {
     clearList("activities");
@@ -92,6 +124,8 @@
     const gen = generation;
     const selected = ++selectionGeneration;
     const id = String(project["Project ID"] ?? "").trim();
+    selectedProjectId = id;
+    clearDraft();
     if (!id) { say("Project ID is missing."); return; }
     $("detailPanel").hidden = false;
     const details = $("projectDetail"); details.replaceChildren();
@@ -102,17 +136,22 @@
       details.appendChild(wrap);
     });
     clearList("projectActivities"); clearList("projectOperations");
+    activityOffset = 0; activityTotal = 0;
+    $("moreProjectActivities").disabled = true;
     $("detailStatus").textContent = "Loading activity history...";
     $("projectOperationStatus").textContent = "Loading operations...";
     const encoded = encodeURIComponent(id);
     const results = await Promise.allSettled([
-      get("/api/activities?limit=50&project_id=" + encoded, token),
+      get("/api/activities?limit=50&offset=0&project_id=" + encoded, token),
       get("/api/operations?limit=50&project_id=" + encoded, token)
     ]);
     if (gen !== generation || selected !== selectionGeneration) return;
     if (results[0].status === "fulfilled") {
       const data = results[0].value;
-      $("detailStatus").textContent = String(data.total ?? 0) + " activities; showing up to 50";
+      activityTotal = Number(data.total) || 0;
+      activityOffset = (data.activities || []).length;
+      $("detailStatus").textContent = activityOffset + " of " + activityTotal + " activities loaded";
+      $("moreProjectActivities").disabled = activityOffset >= activityTotal;
       (data.activities || []).forEach(item =>
         add($("projectActivities"), "li", Object.entries(item)
           .filter(([,v]) => v != null && String(v).trim())
@@ -128,24 +167,128 @@
   }
   $("closeDetail").addEventListener("click", () => {
     selectionGeneration++;
+    selectedProjectId = "";
+    clearDraft();
     $("detailPanel").hidden = true;
     $("projectDetail").replaceChildren();
     clearList("projectActivities"); clearList("projectOperations");
   });
+  function clearDraft() {
+    for (const id of ["draftTranscript", "draftStage", "draftStatus", "draftLatest", "draftAction", "draftDue"])
+      $(id).value = "";
+    $("draftStatusMessage").textContent = "";
+    $("draftPreview").replaceChildren();
+  }
+  $("clearDraft").addEventListener("click", clearDraft);
+  $("previewDraft").addEventListener("click", async () => {
+    if (!key || !selectedProjectId) return;
+    const token = key, gen = generation, selected = selectionGeneration;
+    const changes = {};
+    for (const [id, field] of [
+      ["draftStage", "Current Stage"], ["draftStatus", "Opportunity Status"],
+      ["draftLatest", "Latest Update"], ["draftAction", "Next Action"]]) {
+      if ($(id).value.trim()) changes[field] = $(id).value.trim();
+    }
+    if ($("draftDue").value) {
+      const [year, month, day] = $("draftDue").value.split("-");
+      changes["Next Due Date"] = day + "/" + month + "/" + year;
+    }
+    const transcript = $("draftTranscript").value.trim();
+    $("draftPreview").replaceChildren();
+    if (!transcript || !Object.keys(changes).length) {
+      $("draftStatusMessage").textContent = "Activity notes and at least one proposed change are required.";
+      return;
+    }
+    $("draftStatusMessage").textContent = "Validating draft; no data will be saved...";
+    try {
+      const response = await fetch("/api/updates/preview", {
+        method: "POST", credentials: "same-origin", cache: "no-store",
+        headers: {"X-API-Key": token, "Content-Type": "application/json"},
+        body: JSON.stringify({project_id: selectedProjectId, transcript, changes})
+      });
+      const result = await response.json();
+      if (gen !== generation || selected !== selectionGeneration) return;
+      if (!response.ok || result.status !== "review_required" || result.writes_enabled !== false) {
+        $("draftStatusMessage").textContent = "Preview rejected (" + response.status + "). No changes saved.";
+        return;
+      }
+      $("draftStatusMessage").textContent = "Preview validated. Not submitted, approved, or saved.";
+      const dl = document.createElement("dl");
+      Object.entries(result.proposed_changes || {}).forEach(([name, values]) => {
+        const wrapper = document.createElement("div");
+        add(wrapper, "dt", name);
+        add(wrapper, "dd", "Current: " + String(values.current ?? ""));
+        add(wrapper, "dd", "Proposed: " + String(values.proposed ?? ""));
+        dl.appendChild(wrapper);
+      });
+      $("draftPreview").appendChild(dl);
+    } catch (_) {
+      if (gen === generation && selected === selectionGeneration)
+        $("draftStatusMessage").textContent = "Preview service unavailable. No changes saved.";
+    }
+  });
+  $("moreProjectActivities").addEventListener("click", async () => {
+    if (!key || !selectedProjectId || activityOffset >= activityTotal) return;
+    const gen = generation, selected = selectionGeneration;
+    $("moreProjectActivities").disabled = true;
+    try {
+      const data = await get("/api/activities?limit=50&offset=" + activityOffset +
+        "&project_id=" + encodeURIComponent(selectedProjectId), key);
+      if (gen !== generation || selected !== selectionGeneration) return;
+      const rows = data.activities || [];
+      rows.forEach(item => add($("projectActivities"), "li",
+        Object.entries(item).filter(([,v]) => v != null && String(v).trim())
+          .map(([k,v]) => k + ": " + v).join(" | ")));
+      activityOffset += rows.length;
+      activityTotal = Number(data.total) || activityTotal;
+      if (!rows.length) activityOffset = activityTotal;
+      $("detailStatus").textContent = activityOffset + " of " + activityTotal + " activities loaded";
+      $("moreProjectActivities").disabled = activityOffset >= activityTotal;
+    } catch (_) {
+      if (gen === generation && selected === selectionGeneration)
+        $("detailStatus").textContent = "Could not load more activities.";
+    }
+  });
+  $("exportProjects").addEventListener("click", () => {
+    if (!key) return;
+    const headers = ["Project ID", "Client", "Project Name", "Location", "Application",
+      "Product", "Current Stage", "Opportunity Status", "Owner", "Latest Update",
+      "Next Action", "Next Due Date", "Order Value INR", "Last Updated"];
+    const cell = value => {
+      let text = String(value ?? "");
+      // Prevent spreadsheet formula execution, including leading whitespace/control prefixes.
+      if (/^[\s\u0000-\u001f]*[=+@-]/.test(text)) text = "'" + text;
+      return '"' + text.replace(/"/g, '""') + '"';
+    };
+    const rows = [headers, ...visibleProjects().map(p => headers.map(h => p[h] ?? ""))];
+    const csv = "\uFEFF" + rows.map(row => row.map(cell).join(",")).join("\r\n");
+    const url = URL.createObjectURL(new Blob([csv], {type:"text/csv;charset=utf-8"}));
+    const link = document.createElement("a");
+    link.href = url; link.download = "project-dashboard-loaded.csv";
+    document.body.appendChild(link); link.click(); link.remove();
+    URL.revokeObjectURL(url);
+    say("Exported " + (rows.length - 1) + " filtered, loaded projects. This is not a full-database export.");
+  });
   function reset() {
     generation++;
     selectionGeneration++;
+    selectedProjectId = "";
+    clearDraft();
     $("detailPanel").hidden = true;
     $("projectDetail").replaceChildren();
     clearList("projectActivities"); clearList("projectOperations");
     key = ""; $("apiKey").value = ""; projects = []; nextOffset = 0; projectTotal = 0;
-    ["projects", "stages", "due", "activities", "operations"].forEach(clearList);
+    $("stageFilter").replaceChildren(); $("ownerFilter").replaceChildren();
+    $("exportProjects").disabled = true; $("moreProjectActivities").disabled = true;
+    ["projects", "stages", "due", "dueToday", "upcomingActions", "activities", "operations"].forEach(clearList);
     ["total", "overdue", "today", "upcoming"].forEach(id => $(id).textContent = "—");
     $("projectMeta").textContent = ""; $("operationMeta").textContent = "";
     $("more").disabled = true; say("Session cleared. No credentials retained.");
   }
   $("clear").addEventListener("click", reset);
   $("filter").addEventListener("input", renderProjects);
+  $("stageFilter").addEventListener("change", renderProjects);
+  $("ownerFilter").addEventListener("change", renderProjects);
   $("more").addEventListener("click", async () => {
     const gen = generation, token = key;
     $("more").disabled = true;

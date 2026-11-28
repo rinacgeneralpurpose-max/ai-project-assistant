@@ -13,7 +13,7 @@ class ProjectDrilldownTests(unittest.TestCase):
 
     def test_project_drilldown_uses_authenticated_readonly_endpoints(self):
         js = Path("static/dashboard.js").read_text(encoding="utf-8")
-        self.assertIn('get("/api/activities?limit=50&project_id=" + encoded, token)', js)
+        self.assertIn('get("/api/activities?limit=50&offset=0&project_id=" + encoded, token)', js)
         self.assertIn('get("/api/operations?limit=50&project_id=" + encoded, token)', js)
         self.assertIn("encodeURIComponent(id)", js)
         self.assertIn("selectionGeneration", js)
@@ -21,10 +21,12 @@ class ProjectDrilldownTests(unittest.TestCase):
         self.assertNotIn("localStorage", js)
         self.assertNotIn("sessionStorage", js)
 
-    def test_existing_get_only_boundary_retained(self):
+    def test_readonly_get_boundary_and_preview_only_post(self):
         js = Path("static/dashboard.js").read_text(encoding="utf-8")
         self.assertIn('method: "GET"', js)
-        self.assertNotIn('method: "POST"', js)
+        self.assertIn('method: "POST"', js)
+        self.assertIn('"/api/updates/preview"', js)
+        self.assertNotIn('"/api/updates/review"', js)
 
 
 if __name__ == "__main__":
