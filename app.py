@@ -269,6 +269,16 @@ def _activity_call(handler):
         return _api_response({"status": "error"}), 500
 
 
+@app.get("/api/activity/me")
+def activity_me_api():
+    def details():
+        identity = _activity_identity()
+        return {"status": "ok", "subject": identity.subject,
+                "roles": sorted(identity.roles),
+                "sheets_writes_enabled": write_enabled()}
+    return _activity_call(details)
+
+
 @app.get("/api/activity/requests")
 def activity_list_api():
     return _activity_call(lambda: ActivityWorkflow().list(
