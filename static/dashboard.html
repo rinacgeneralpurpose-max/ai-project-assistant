@@ -7,7 +7,17 @@
 <section class="auth" aria-label="Authentication"><label for="apiKey">Project API key</label><input id="apiKey" type="password" autocomplete="off" spellcheck="false" placeholder="Enter key for this session"><button id="load" type="button">Load dashboard</button><button id="clear" type="button" class="secondary">Clear session</button></section>
 <p id="message" role="status" aria-live="polite">Enter your API key to load data. The key is held in this page only, not stored.</p>
 <section aria-label="Summary"><div class="metrics"><article><h2>Projects</h2><strong id="total">—</strong></article><article><h2>Overdue actions</h2><strong id="overdue">—</strong></article><article><h2>Due today</h2><strong id="today">—</strong></article><article><h2>Upcoming</h2><strong id="upcoming">—</strong></article></div></section>
-<section class="panel"><h2>Projects</h2><div class="controls"><label for="filter">Filter loaded projects</label><input id="filter" placeholder="Client, project, owner, stage"><label for="stageFilter">Stage</label><select id="stageFilter"><option value="">All stages</option></select><label for="ownerFilter">Owner</label><select id="ownerFilter"><option value="">All owners</option></select><button id="more" type="button" disabled>Load more</button><button id="exportProjects" type="button" class="secondary" disabled>Export loaded CSV</button></div><p id="projectMeta"></p><div class="scroll"><table><thead><tr><th>Project ID</th><th>Client</th><th>Project</th><th>Stage</th><th>Owner</th><th>Next action</th><th>Due date</th></tr></thead><tbody id="projects"></tbody></table></div></section>
+<section class="panel"><h2>Projects</h2><div class="controls"><label for="filter">Filter loaded projects</label><input id="filter" placeholder="Client, project, owner, stage"><label for="stageFilter">Stage</label><select id="stageFilter"><option value="">All stages</option></select><label for="ownerFilter">Owner</label><select id="ownerFilter"><option value="">All owners</option></select><label for="statusFilter">Opportunity status</label><select id="statusFilter"><option value="">All statuses</option></select>
+<label for="projectSort">Sort</label><select id="projectSort">
+<option value="client_asc">Client A–Z</option>
+<option value="due_asc">Due date (earliest)</option>
+<option value="due_desc">Due date (latest)</option>
+<option value="updated_desc">Recently updated</option>
+<option value="value_desc">Order value (highest)</option>
+</select>
+<button id="more" type="button" disabled>Load more</button>
+<button id="loadAll" type="button" class="secondary" disabled>Load all (up to 1,000)</button>
+<button id="exportProjects" type="button" class="secondary" disabled>Export loaded CSV</button></div><p id="projectMeta"></p><p class="scope-note">Search, filters, sorting and CSV export apply to loaded projects. Use Load all to extend coverage up to 1,000 records.</p><div class="scroll"><table><thead><tr><th>Project ID</th><th>Client</th><th>Project</th><th>Stage</th><th>Owner</th><th>Next action</th><th>Due date</th></tr></thead><tbody id="projects"></tbody></table></div></section>
 <section class="panel" id="detailPanel" hidden aria-label="Selected project details">
 <h2>Selected project</h2><button id="closeDetail" class="secondary" type="button">Close details</button>
 <dl id="projectDetail"></dl><h2>Activity draft — preview only</h2><p>Validate a proposed update without recording or applying it. The transcript and proposed changes are not saved.</p>
@@ -47,4 +57,5 @@
 <h3>Recovery review</h3><dl id="globalOperationRecovery"></dl>
 </section>
 <footer>Authenticated GET requests and validation-only review requests. CSV export is local; no project updates or writes.</footer></main>
+<script src="/static/dashboard_helpers.js" defer></script>
 <script src="/static/dashboard.js" defer></script></body></html>
