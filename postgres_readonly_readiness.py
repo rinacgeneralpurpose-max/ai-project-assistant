@@ -24,18 +24,22 @@ def assess(dsn, connect=None):
         import psycopg
         connect = psycopg.connect
     checks = {}
+    stage = "connection"
     try:
         with connect(dsn, connect_timeout=5) as conn:
             with conn.cursor() as cur:
+                stage = "transaction_read_only"
                 cur.execute("SET TRANSACTION READ ONLY")
                 cur.execute("SHOW transaction_read_only")
                 checks["transaction_read_only"] = cur.fetchone()[0] == "on"
+                stage = "least_privilege_role"
                 cur.execute("""SELECT rolcanlogin, rolsuper, rolcreatedb, rolcreaterole,
                                       rolreplication
                                FROM pg_roles WHERE rolname=current_user""")
                 role = cur.fetchone()
                 checks["least_privilege_role"] = bool(
                     role and role[0] and not any(role[1:]))
+                stage = "required_schema"
                 cur.execute("""SELECT table_name, column_name
                                FROM information_schema.columns
                                WHERE table_schema=current_schema()
@@ -66,6 +70,30 @@ def assess(dsn, connect=None):
                 checks["no_mutation_grants"] = all(
                     not privileges.get(table, (False, True))[1]
                     for table in REQUIRED_COLUMNS)
+    except Exception:
+        return {"status": "fail", "checks": checks, "writes_enabled": False}
+    return {"status": "pass" if all(checks.values()) else "fail",
+            "checks": checks, "writes_enabled": False}
+
+
+if __name__ == "__main__":
+    report = assess(os.environ.get("READONLY_DATABASE_URL"))
+    print(json.dumps(report, sort_keys=True))
+    sys.exit(0 if report["status"] == "pass" else 1)                # Check each table directly: avoids privilege checks being
+                # hidden by information_schema visibility or SQL ambiguity.
+                stage = "table_privileges"
+                privileges = {}
+                for table in REQUIRED_COLUMNS:
+                    cur.execute("""SELECT
+                        has_table_privilege(current_user, %s, 'SELECT'),
+                        has_table_privilege(current_user, %s,
+                            'INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+                    """, ("public." + table, "public." + table))
+                    privileges[table] = cur.fetchone()
+                checks["select_grants"] = all(
+                    privileges[table][0] is True for table in REQUIRED_COLUMNS)
+                checks["no_mutation_grants"] = all(
+                    privileges[table][1] is False for table in REQUIRED_COLUMNS)
     except Exception:
         return {"status": "fail", "checks": checks, "writes_enabled": False}
     return {"status": "pass" if all(checks.values()) else "fail",
