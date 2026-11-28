@@ -28,6 +28,14 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
+      - name: Set up Node.js for executable dashboard behavior tests
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Run dashboard behavior tests (no npm dependencies)
+        run: node --test tests/*.test.cjs
+
       - name: Run automated tests
         run: |
           python -m unittest discover -v -p "test_*.py"
