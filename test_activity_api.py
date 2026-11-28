@@ -101,6 +101,26 @@ class ActivityApiTests(unittest.TestCase):
             self.assertEqual(result.status_code, 503)
             self.assertEqual(self.workflow.calls, [])
 
+    def test_writer_preflight_rejects_missing_google_auth(self):
+        with self.enable():
+            result = self.client.get("/api/activity/writer-preflight",
+                                      headers={"X-API-Key": "legacy-api-key"})
+            self.assertEqual(result.status_code, 403)
+
+    def test_writer_preflight_uses_verified_applier_and_never_writes(self):
+        with self.enable(), self.mock_backends(), patch(
+            "app.activity_writer_preflight",
+            return_value={"status": "pass", "checks": {"writer_read_access": True},
+                          "external_writes_performed": False}
+        ) as inspection:
+            response = self.client.get("/api/activity/writer-preflight",
+                                       headers=self.auth())
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.json["status"], "pass")
+            self.assertFalse(response.json["external_writes_performed"])
+            inspection.assert_called_once()
+            self.assertEqual(self.workflow.calls, [])
+
     def test_malformed_json_rejected_before_any_mutation(self):
         with self.enable(), self.mock_backends():
             result = self.client.post("/api/activity/requests",data="not json",
