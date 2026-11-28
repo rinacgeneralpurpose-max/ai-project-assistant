@@ -1,6 +1,6 @@
 import os
 import hmac
-from flask import Flask, jsonify, request
+from flask import Flask, jsonify, request, send_from_directory
 from sheets_readonly import verify_schema
 from projects_readonly import get_projects
 from dashboard_readonly import dashboard, activity_history
@@ -9,6 +9,19 @@ from approval_readonly import create_review, validate_approval
 from operations_readonly import list_operations, operation_detail
 
 app = Flask(__name__)
+
+@app.get("/ui")
+def read_only_dashboard_ui():
+    response = send_from_directory(app.static_folder, "dashboard.html")
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["Content-Security-Policy"] = (
+        "default-src 'none'; script-src 'self'; style-src 'self'; "
+        "connect-src 'self'; img-src 'self'; base-uri 'none'; "
+        "form-action 'none'; frame-ancestors 'none'")
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    return response
+
 
 @app.get("/health")
 def health():
