@@ -27,9 +27,18 @@
 <p id="reviewStatus" role="status" aria-live="polite">No signed review prepared. A review does not authorize a database or Sheets write.</p><div id="draftPreview" class="preview-output"></div>
 <h2>Project activity history</h2><p id="detailStatus" role="status" aria-live="polite"></p><ul id="projectActivities"></ul><button id="moreProjectActivities" type="button" class="secondary" disabled>Load more activities</button>
 <h2>Project operations</h2><p id="projectOperationStatus"></p><ul id="projectOperations"></ul>
+<section id="operationDetailPanel" hidden aria-label="Selected operation audit details">
+<h2>Operation audit trail</h2><button id="closeOperationDetail" class="secondary" type="button">Close audit</button>
+<p id="operationDetailStatus" role="status" aria-live="polite"></p>
+<dl id="operationSummary"></dl><h3>Audit events</h3><ol id="operationEvents"></ol>
+<h3>Recovery review</h3><dl id="operationRecovery"></dl>
+</section>
 </section>
 <div class="columns"><section class="panel"><h2>Stage breakdown</h2><ul id="stages"></ul></section><section class="panel"><h2>Overdue actions</h2><ul id="due"></ul></section></div>
 <div class="columns"><section class="panel"><h2>Due today</h2><ul id="dueToday"></ul></section><section class="panel"><h2>Upcoming actions</h2><ul id="upcomingActions"></ul></section></div>
-<div class="columns"><section class="panel"><h2>Recent activities</h2><ul id="activities"></ul></section><section class="panel"><h2>PostgreSQL operations</h2><p id="operationMeta"></p><ul id="operations"></ul></section></div>
-<footer>Authenticated GET requests only. No edits, approvals, exports or writes.</footer></main>
+<div class="columns"><section class="panel"><h2>Recent activities</h2><ul id="activities"></ul></section><section class="panel"><h2>PostgreSQL operations</h2><p id="operationMeta"></p><ul id="operations"></ul>
+<label for="operationFilter">Filter loaded operations</label><select id="operationFilter"><option value="">All states</option><option value="recovery">Recovery required</option><option value="reviewed">Recovery reviewed</option></select>
+<button id="refreshOperations" type="button" class="secondary" disabled>Refresh operations</button>
+<p id="operationFilterMeta"></p></section></div>
+<footer>Authenticated GET requests and validation-only review requests. CSV export is local; no project updates or writes.</footer></main>
 <script src="/static/dashboard.js" defer></script></body></html>
