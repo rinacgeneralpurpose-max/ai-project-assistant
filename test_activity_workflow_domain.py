@@ -273,12 +273,13 @@ class SheetsBatchTests(unittest.TestCase):
         self.assertTrue(result["confirmed"])
         self.assertEqual(session.post_calls, 1)
         requests = session.post_body["requests"]
-        self.assertEqual(len(requests), 2)
+        self.assertEqual(len(requests), 3)
         self.assertIn("updateCells", requests[0])
-        self.assertIn("appendCells", requests[1])
+        self.assertIn("updateCells", requests[1])
+        self.assertIn("appendCells", requests[2])
         self.assertEqual(requests[0]["updateCells"]["rows"][0]["values"][0][
             "userEnteredValue"]["stringValue"], "Send quotation")
-        self.assertEqual(requests[1]["appendCells"]["rows"][0]["values"][0][
+        self.assertEqual(requests[2]["appendCells"]["rows"][0]["values"][0][
             "userEnteredValue"]["stringValue"], record["submission_id"])
         self.assertNotIn("valueInputOption", str(session.post_body))
 
