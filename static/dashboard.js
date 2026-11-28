@@ -92,8 +92,25 @@
     catch (_) { if (gen === generation) say("Could not load more projects."); }
   });
   $("load").addEventListener("click", async () => {
+    const token = $("apiKey").value.trim();
     reset();
-    key = $("apiKey").value.trim();
-    // reset clears the input: retrieve from the password field before clearing.
+    if (!token) { say("API key required."); return; }
+    key = token;
+    const gen = generation;
+    say("Loading read-only data...");
+    const results = await Promise.allSettled([
+      loadPage(token, gen),
+      get("/api/dashboard", token),
+      get("/api/activities?limit=20", token),
+      get("/api/operations?limit=20", token)
+    ]);
+    if (gen !== generation) return;
+    if (results[1].status === "fulfilled") renderDashboard(results[1].value);
+    if (results[2].status === "fulfilled") renderActivities(results[2].value);
+    if (results[3].status === "fulfilled") renderOperations(results[3].value);
+    const failures = ["projects", "dashboard", "activities", "operations"]
+      .filter((_, i) => results[i].status === "rejected");
+    say(failures.length ? "Unavailable: " + failures.join(", ") + ". Verify access and service configuration."
+      : "All four read-only APIs loaded.");
   });
 })();
