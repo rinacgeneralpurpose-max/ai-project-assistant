@@ -32,8 +32,8 @@ class DashboardDataIntegrityTests(unittest.TestCase):
 
     def test_operation_refresh_rejects_malformed_lists(self):
         self.assertIn('throw new Error("Invalid operation listing")', self.script)
-        self.assertIn("data.operations.length > 20", self.script)
-        self.assertIn("Array.isArray(results[3].value.operations)", self.script)
+        self.assertIn("d.operations.length <= 20", self.script)
+        self.assertIn("validOperations(results[3].value)", self.script)
 
     def test_write_boundary_unchanged(self):
         self.assertNotIn("innerHTML", self.script)
