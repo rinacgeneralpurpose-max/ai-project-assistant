@@ -94,6 +94,22 @@ class ActivityStore:
     def connection(self):
         return self._connect(self._dsn, connect_timeout=5, autocommit=True)
 
+    def lookup_idempotency(self, *, requester_sub, idempotency_key, digest):
+        with self.connection() as conn:
+            with conn.transaction():
+                with conn.cursor() as cur:
+                    cur.execute("SET TRANSACTION READ ONLY")
+                    cur.execute("""SELECT submission_id FROM activity_submissions
+                                   WHERE requester_sub=%s AND idempotency_key=%s""",
+                                (requester_sub, _uuid(idempotency_key)))
+                    row = cur.fetchone()
+                    if row is None:
+                        return None
+                    existing = _select(cur, row[0])
+                    if existing["payload_hash"] != digest:
+                        raise ActivityConflict("Idempotency key reused for different content")
+                    return existing
+
     def create(self, *, project_id, requester_sub, idempotency_key, transcript,
                changes, expected_values):
         idempotency_key = _uuid(idempotency_key)
@@ -259,7 +275,7 @@ class ActivityStore:
             with conn.transaction():
                 with conn.cursor() as cur:
                     record = _select(cur, submission_id, lock=True)
-                    if record["status"] != "reconciliation_required":
+                    if record["status"] not in ("applying", "reconciliation_required"):
                         raise ActivityConflict("Activity not awaiting reconciliation")
                     if recovery_sub in (record["requester_sub"], record["applier_sub"]):
                         raise ActivityForbidden("Independent recovery reviewer required")
