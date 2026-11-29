@@ -154,10 +154,12 @@
       changes = {}; requestId = null; inFlight = false;
       $("guideAnswer").value = "";
       $("guideField").value = "";
+      $("guideSummary").replaceChildren();
       put("guideStatus", "");
       show("start");
     }
     function transition(newStep, key, initial = "") {
+      cancelVoice();
       step = newStep;
       $("guideAnswer").value = initial;
       put("guideStatus", "");
