@@ -17,8 +17,9 @@ class ProjectRepository(private val context: Context) {
 
     suspend fun addLocalProject(id: String, client: String, name: String) {
         require(id.isNotBlank() && id.length <= 100)
-        require(dao.getProject(id) == null) { "Project ID already exists" }
-        dao.putProject(ProjectRow(id.trim(), client.trim(), name.trim()))
+        val key = id.trim()
+        require(dao.getProject(key) == null) { "Project ID already exists" }
+        dao.putProject(ProjectRow(key, client.trim(), name.trim()))
     }
 
     suspend fun addTask(projectId: String, title: String, stage: String = "") {
@@ -40,6 +41,9 @@ class ProjectRepository(private val context: Context) {
     suspend fun saveUpdate(parsed: ParsedUpdate, selectedProjectId: String, queueForReview: Boolean) {
         require(parsed.original.isNotBlank() && parsed.original.length <= 4000)
         require(dao.getProject(selectedProjectId) != null) { "Select a cached project" }
+        require(parsed.projectId == null || parsed.projectId == selectedProjectId) {
+            "The spoken Project ID differs from the selected project. Correct it first."
+        }
         val uuid = UUID.randomUUID().toString()
         val row = UpdateRow(
             id = uuid,
