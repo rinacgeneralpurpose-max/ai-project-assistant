@@ -1,0 +1,58 @@
+package com.rinac.projectassistant.data
+
+import android.content.Context
+import androidx.room.withTransaction
+import com.rinac.projectassistant.core.ParsedUpdate
+import com.rinac.projectassistant.sync.SyncCoordinator
+import kotlinx.coroutines.flow.Flow
+import java.util.UUID
+
+class ProjectRepository(private val context: Context) {
+    private val db = LocalDb.get(context)
+    private val dao = db.dao()
+    val projects: Flow<List<ProjectRow>> = dao.watchProjects()
+    val pendingTasks: Flow<List<TaskRow>> = dao.watchPendingTasks()
+    val updates: Flow<List<UpdateRow>> = dao.watchUpdates()
+    val waiting: Flow<Int> = dao.watchWaitingCount()
+
+    suspend fun addLocalProject(id: String, client: String, name: String) {
+        require(id.isNotBlank() && id.length <= 100)
+        require(dao.getProject(id) == null) { "Project ID already exists" }
+        dao.putProject(ProjectRow(id.trim(), client.trim(), name.trim()))
+    }
+
+    suspend fun addTask(projectId: String, title: String, stage: String = "") {
+        require(title.isNotBlank() && title.length <= 300)
+        require(dao.getProject(projectId) != null)
+        dao.putTask(TaskRow(UUID.randomUUID().toString(), projectId,
+            title.trim(), stage.trim()))
+    }
+
+    suspend fun markTaskDone(taskId: String, completed: Boolean) {
+        val task = dao.getTask(taskId) ?: return
+        dao.putTask(task.copy(
+            status = if (completed) "complete" else "pending",
+            updatedAt = System.currentTimeMillis()
+        ))
+    }
+
+    /** Local draft is durable immediately. Cloud submission is independent. */
+    suspend fun saveUpdate(parsed: ParsedUpdate, selectedProjectId: String, queueForReview: Boolean) {
+        require(parsed.original.isNotBlank() && parsed.original.length <= 4000)
+        require(dao.getProject(selectedProjectId) != null) { "Select a cached project" }
+        val uuid = UUID.randomUUID().toString()
+        val row = UpdateRow(
+            id = uuid,
+            projectId = selectedProjectId,
+            transcript = parsed.original,
+            proposedDue = parsed.dueDate,
+            proposedAction = parsed.nextAction,
+            syncState = if (queueForReview) "waiting_for_sync" else "local_only"
+        )
+        db.withTransaction {
+            dao.putUpdate(row)
+            if (queueForReview) dao.putOutbox(OutboxRow(UUID.randomUUID().toString(), uuid))
+        }
+        if (queueForReview) SyncCoordinator.request(context)
+    }
+}
