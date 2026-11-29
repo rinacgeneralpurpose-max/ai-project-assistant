@@ -1,14 +1,12 @@
 name: Phase 5 Android build and unit tests
 on:
-  push:
-    branches: [feature/phase5-natural-language-updates]
-    paths:
-      - 'android/**'
-      - '.github/workflows/android-phase5.yml'
   pull_request:
     paths:
       - 'android/**'
       - '.github/workflows/android-phase5.yml'
+concurrency:
+  group: phase5-android-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
