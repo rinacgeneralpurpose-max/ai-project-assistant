@@ -38,11 +38,17 @@ class ProjectRepository(private val context: Context) {
     }
 
     /** Local draft is durable immediately. Cloud submission is independent. */
-    suspend fun saveUpdate(parsed: ParsedUpdate, selectedProjectId: String, queueForReview: Boolean) {
+    suspend fun saveUpdate(parsed: ParsedUpdate, selectedProjectId: String,
+                           queueForReview: Boolean, completedTaskId: String? = null) {
         require(parsed.original.isNotBlank() && parsed.original.length <= 4000)
         require(dao.getProject(selectedProjectId) != null) { "Select a cached project" }
         require(parsed.projectId == null || parsed.projectId == selectedProjectId) {
             "The spoken Project ID differs from the selected project. Correct it first."
+        }
+        val completedTask = completedTaskId?.let { dao.getTask(it) }
+        require(completedTaskId == null || (completedTask != null &&
+            completedTask.projectId == selectedProjectId && completedTask.status == "pending")) {
+            "Choose one pending task belonging to this project"
         }
         val uuid = UUID.randomUUID().toString()
         val row = UpdateRow(
@@ -55,6 +61,11 @@ class ProjectRepository(private val context: Context) {
         )
         db.withTransaction {
             dao.putUpdate(row)
+            if (completedTask != null) {
+                dao.putTask(completedTask.copy(
+                    status = "complete", updatedAt = System.currentTimeMillis()
+                ))
+            }
             if (queueForReview) dao.putOutbox(OutboxRow(UUID.randomUUID().toString(), uuid))
         }
         if (queueForReview) SyncCoordinator.request(context)
