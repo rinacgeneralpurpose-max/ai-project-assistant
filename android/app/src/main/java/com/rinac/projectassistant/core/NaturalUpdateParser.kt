@@ -36,7 +36,7 @@ object NaturalUpdateParser {
     private val actionPattern = Regex(
         """(?iu)(?:next\s*action|अगला\s*(?:काम|एक्शन|कार्य))\s*(?:is|है|:|-)?\s*([^,.;]+)"""
     )
-    private val sendPattern = Regex("""(?iu)(?:\b(?:send|share|submit|call|follow[\s-]?up)\b|भेज(?:ना|ो|ें)?|कॉल\s*करो)\s+[^,.;]+""")
+    private val sendPattern = Regex("""(?iu)(?:\b(?:send|share|submit|call)\b|\bfollow\s+up\s+with\b|भेज(?:ना|ो|ें)?|कॉल\s*करो)\s+[^,.;]+""")
     private val completePattern = Regex("""(?iu)(?:\b(?:complete|completed|done|finish|finished)\b|पूरा\s*हो\s*गया|पूर्ण\s*करो|पूरा\s*करो)""")
 
     fun parse(text: String, knownProjects: List<KnownProject> = emptyList()): ParsedUpdate {
