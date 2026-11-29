@@ -363,5 +363,33 @@ def activity_reconcile_api(submission_id):
 
 
 
+
+@app.get("/api/activity/projects")
+def activity_mobile_projects_api():
+    """Restricted read-only project snapshot for the offline-first Android client.
+
+    Never expose PROJECT_API_KEY to a mobile application. No Sheets mutation.
+    """
+    def read():
+        _activity_identity("requester")
+        try:
+            limit = int(request.args.get("limit", "50"))
+            offset = int(request.args.get("offset", "0"))
+        except (TypeError, ValueError):
+            raise ValueError("Invalid pagination") from None
+        if not 1 <= limit <= 100 or offset < 0:
+            raise ValueError("Invalid pagination")
+        snapshot = get_projects(limit=limit, offset=offset)
+        safe_fields = ("Project ID", "Client", "Project Name", "Current Stage",
+                       "Next Action", "Next Due Date")
+        return {"status": "ok", "total": snapshot["total"],
+                "limit": limit, "offset": offset,
+                "projects": [
+                    {key: str(project.get(key, "")) for key in safe_fields}
+                    for project in snapshot["projects"]
+                ]}
+    return _activity_call(read)
+
+
 if __name__ == "__main__":
     app.run(host="0.0.0.0", port=int(os.environ.get("PORT", "10000")))
