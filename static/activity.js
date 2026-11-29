@@ -74,13 +74,21 @@
         ...(method === "POST" ? {body: JSON.stringify(payload || {})} : {})
       });
       if (!(response.headers.get("content-type") || "").includes("application/json"))
-        throw new Error("Service returned an unexpected response");
+        throw new Error("Service did not return JSON (HTTP " + response.status +
+          "). Check Render service health and logs.");
       const body = await response.json();
       if (!response.ok) {
-        if (response.status === 403) throw new Error("Account not authorized or token expired");
-        if (response.status === 503) throw new Error("Activity workflow not configured");
-        if (response.status === 409) throw new Error("Activity conflict, already processed or recovery lock");
-        throw new Error("Request rejected (" + response.status + ")");
+        if (response.status === 401 || response.status === 403)
+          throw new Error("Google login expired or requester role not authorized (HTTP " +
+            response.status + "). Sign in again and check the requester role.");
+        if (response.status === 503)
+          throw new Error("Submission service not configured (HTTP 503). Check Render activity workflow and database settings.");
+        if (response.status === 409)
+          throw new Error("Request conflict (HTTP 409). Check the exact Project ID in Project Master; it may be missing, duplicated, or changed.");
+        if (response.status === 400)
+          throw new Error("Invalid update (HTTP 400). Check the date, Project ID, notes, and changed fields.");
+        throw new Error("Submission failed (HTTP " + response.status +
+          "). Check Render logs. Do not assume the update was saved.");
       }
       return body;
     } finally { clearTimeout(timeout); }
