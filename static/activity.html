@@ -18,7 +18,7 @@
 </section>
 <section class="panel guide-panel" id="guidedAssistant" aria-label="Phase 4 guided voice update">
 <h2>Phase 4 — Voice Assistant: Submit an Update</h2>
-<p class="muted">पहला working version: हिंदी या English में एक-एक सवाल का जवाब देकर update तैयार कीजिए। Speech recognition वैकल्पिक है; Brave में typing या Windows + H इस्तेमाल कर सकते हैं। यह guided workflow है, अभी free-form AI reasoning नहीं।</p>
+<p class="muted">Start दबाने पर उपलब्ध महिला आवाज़ में assistant का पहला प्रश्न स्वतः सुनाई देगा। हिंदी या English में एक-एक सवाल का जवाब देकर update तैयार कीजिए। Speech recognition वैकल्पिक है; Brave में typing या Windows + H इस्तेमाल कर सकते हैं। यह guided workflow है, अभी free-form AI reasoning नहीं।</p>
 <div class="toolbar">
 <label for="guideLanguage">Conversation language</label>
 <select id="guideLanguage"><option value="hi-IN">हिंदी</option><option value="en-IN">English</option></select>
@@ -43,7 +43,8 @@
 </select>
 </div>
 <div class="toolbar">
-<button id="guideMic" class="secondary" type="button" disabled>Microphone</button>
+<button id="guideMic" class="secondary" type="button" disabled>Browser microphone</button>
+<button id="guidePhoneMic" class="secondary" type="button" disabled>Phone keyboard / फ़ोन कीबोर्ड</button>
 <button id="guideNext" type="button" disabled>Next / अगला</button>
 </div>
 <section id="guideReview" hidden aria-label="Explicit update confirmation">
@@ -53,6 +54,8 @@
 <button id="guideConfirm" type="button" disabled>Submit for independent review</button></div>
 </section>
 <p id="guideStatus" role="status" aria-live="polite"></p>
+<p class="muted">Android/iPhone: “Phone keyboard” opens the text field. Tap the microphone on Gboard or your installed keyboard to dictate; browser code cannot start native keyboard dictation itself. Dates such as “20 दिसंबर 2026” or “reschedule a meeting for 20 December 2026” are converted automatically before review.</p>
+<p class="muted">To submit, sign in with a Google account assigned the <strong>requester</strong> role. After confirmation, a successful response includes a submission ID and pending-review status. Failure details appear directly above.</p>
 <p class="muted">आवाज़ सुनाने के लिए browser में उस भाषा की उपलब्ध महिला आवाज़ आवश्यक है। उपलब्ध न होने पर assistant लिखित जवाब देगी। कोई update आपकी स्पष्ट पुष्टि के बिना submit नहीं होगा; Google Sheets में सीधे बदलाव नहीं होंगे।</p>
 </section>
 <div class="columns">

@@ -14,6 +14,7 @@ class Element {
     this.id = id; this.value = ""; this.textContent = ""; this.disabled = false;
     this.hidden = false; this.children = []; this.events = {};
   }
+  focus() { this.focused = true; }
   addEventListener(name, fn) { this.events[name] = fn; }
   trigger(name) { return this.events[name]?.(); }
   appendChild(child) { this.children.push(child); return child; }
@@ -210,4 +211,81 @@ test("no direct Sheets call, LLM cost or persistence in the guided module", () =
   assert.doesNotMatch(script,/localStorage|sessionStorage|indexedDB|sheets\.googleapis\.com/);
   assert.doesNotMatch(script,/\/api\/activity\/requests\/.*\/apply/);
   assert.doesNotMatch(script,/openai\.com|elevenlabs\.io/);
+});
+
+test("natural-language Indian/English and Hindi voice dates normalize to DD/MM/YYYY", () => {
+  const app = boot();
+  // Exercise the same parser via the browser-facing entry point, not a duplicate.
+  const samples = [
+    ["20 दिसंबर 2026", "20/12/2026"],
+    ["reschedule a meeting for 20 December 2026", "20/12/2026"],
+    ["२० दिसम्बर २०२६", "20/12/2026"],
+    ["twentieth December 2026", "20/12/2026"],
+    ["बीस दिसंबर 2026", "20/12/2026"],
+    ["December 20, 2026", "20/12/2026"],
+    ["20/12/2026", "20/12/2026"],
+    ["2026-12-20", "20/12/2026"],
+    ["20 12 2026", "20/12/2026"]
+  ];
+  app.el("guideStart").trigger("click");
+  step(app, "P-001");
+  step(app, "Meeting rescheduled");
+  app.el("guideField").value = "Next Due Date";
+  app.el("guideNext").trigger("click");
+  for (const [spoken, expected] of samples) {
+    step(app, spoken);
+    assert.match(summaryText(app), new RegExp(expected.replaceAll("/", "\\/")));
+    app.el("guideAdd").trigger("click");
+    app.el("guideField").value = "Next Due Date";
+    app.el("guideNext").trigger("click");
+  }
+});
+
+test("multiple or impossible spoken dates cannot be silently submitted", () => {
+  const cases = [
+    "meeting from 20 December 2026 to 21 December 2026",
+    "15-16 December 2026",
+    "15 और 16 दिसंबर 2026",
+    "31 February 2026",
+    "tomorrow",
+    "20 December" // No year; do not silently assume.
+  ];
+  for (const spoken of cases) {
+    const app = boot();
+    app.el("guideStart").trigger("click");
+    step(app, "P-001"); step(app, "Meeting rescheduled");
+    app.el("guideField").value = "Next Due Date";
+    app.el("guideNext").trigger("click");
+    step(app, spoken);
+    assert.equal(app.el("guideReview").hidden, true, spoken);
+  }
+});
+
+test("Start auto-speaks the first question using available female voice", () => {
+  const said = [];
+  class Utterance { constructor(text) {this.text = text;} }
+  const app = boot({browser:{
+    SpeechSynthesisUtterance: Utterance,
+    speechSynthesis: {
+      getVoices: () => [{name:"Microsoft Swara", lang:"hi-IN"}],
+      cancel(){}, speak(utterance){said.push(utterance);}
+    }
+  }});
+  assert.equal(said.length, 0); // No autoplay before the Start click.
+  app.el("guideStart").trigger("click");
+  assert.equal(said.length, 1);
+  assert.match(said[0].text, /Project ID/);
+  assert.equal(said[0].voice.name, "Microsoft Swara");
+  step(app,"P-001");
+  assert.equal(said.length, 2);
+  assert.match(said[1].text, /क्या हुआ/);
+});
+
+test("phone keyboard button focuses native input without starting browser recognition", () => {
+  const app = boot();
+  app.el("guideStart").trigger("click");
+  app.el("guidePhoneMic").trigger("click");
+  assert.equal(app.el("guideAnswer").focused, true);
+  assert.match(app.el("guideStatus").textContent, /Gboard/);
+  assert.equal(app.calls.length, 0);
 });
