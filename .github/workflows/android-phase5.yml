@@ -21,7 +21,8 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - uses: android-actions/setup-android@v3
+      # Hosted Ubuntu runners already include the Android SDK manager.
+      # The legacy setup-android action fails on 2026 runners seeking removed 'tools'.
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
