@@ -245,6 +245,7 @@ test("multiple or impossible spoken dates cannot be silently submitted", () => {
   const cases = [
     "meeting from 20 December 2026 to 21 December 2026",
     "15-16 December 2026",
+    "15 और 16 दिसंबर 2026",
     "31 February 2026",
     "tomorrow",
     "20 December" // No year; do not silently assume.
