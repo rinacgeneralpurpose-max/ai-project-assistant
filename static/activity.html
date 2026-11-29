@@ -4,6 +4,7 @@
 <title>AI Project Assistant | Controlled Activity Workflow</title>
 <link rel="stylesheet" href="/static/activity.css">
 <script src="https://accounts.google.com/gsi/client" async defer id="gisScript"></script>
+<script src="/static/guided_update.js" defer></script>
 <script src="/static/activity.js" defer></script>
 </head>
 <body><main class="shell">
@@ -14,6 +15,45 @@
 <h2>Verified Google account</h2><div id="googleButton"></div>
 <p id="who" aria-live="polite">Not signed in</p><p id="identityHelp" class="muted" role="status" aria-live="polite">Google Sign-In will appear after the OAuth client ID is configured in Render.</p><button id="signout" type="button" disabled>Sign out / clear session</button>
 <p class="muted">An allowlisted Google account is required. Authentication tokens remain in browser memory and are never saved locally.</p>
+</section>
+<section class="panel guide-panel" id="guidedAssistant" aria-label="Phase 4 guided voice update">
+<h2>Phase 4 — Voice Assistant: Submit an Update</h2>
+<p class="muted">पहला working version: हिंदी या English में एक-एक सवाल का जवाब देकर update तैयार कीजिए। Speech recognition वैकल्पिक है; Brave में typing या Windows + H इस्तेमाल कर सकते हैं। यह guided workflow है, अभी free-form AI reasoning नहीं।</p>
+<div class="toolbar">
+<label for="guideLanguage">Conversation language</label>
+<select id="guideLanguage"><option value="hi-IN">हिंदी</option><option value="en-IN">English</option></select>
+<button id="guideStart" type="button">Start guided update</button>
+<button id="guideReset" class="secondary" type="button">Start over</button>
+<button id="guideSpeak" class="secondary" type="button">Speak assistant reply</button>
+</div>
+<p id="guidePrompt" class="guide-prompt" aria-live="polite"></p>
+<div id="guideAnswerRow" hidden>
+<label for="guideAnswer">Your answer / आपका जवाब</label>
+<textarea id="guideAnswer" rows="3" maxlength="4000" placeholder="Speak or type your answer, then select Next"></textarea>
+</div>
+<div id="guideFieldRow" hidden>
+<label for="guideField">Which project field should change?</label>
+<select id="guideField">
+<option value="">Choose a field</option>
+<option value="Current Stage">Current Stage</option>
+<option value="Opportunity Status">Opportunity Status</option>
+<option value="Latest Update">Latest Update</option>
+<option value="Next Action">Next Action</option>
+<option value="Next Due Date">Next Due Date</option>
+</select>
+</div>
+<div class="toolbar">
+<button id="guideMic" class="secondary" type="button" disabled>Microphone</button>
+<button id="guideNext" type="button" disabled>Next / अगला</button>
+</div>
+<section id="guideReview" hidden aria-label="Explicit update confirmation">
+<h3>Review before submission / भेजने से पहले जाँचें</h3>
+<dl id="guideSummary"></dl>
+<div class="toolbar"><button id="guideAdd" class="secondary" type="button">Add or edit another field</button>
+<button id="guideConfirm" type="button" disabled>Submit for independent review</button></div>
+</section>
+<p id="guideStatus" role="status" aria-live="polite"></p>
+<p class="muted">आवाज़ सुनाने के लिए browser में उस भाषा की उपलब्ध महिला आवाज़ आवश्यक है। उपलब्ध न होने पर assistant लिखित जवाब देगी। कोई update आपकी स्पष्ट पुष्टि के बिना submit नहीं होगा; Google Sheets में सीधे बदलाव नहीं होंगे।</p>
 </section>
 <div class="columns">
 <section class="panel" aria-label="Submit activity">
