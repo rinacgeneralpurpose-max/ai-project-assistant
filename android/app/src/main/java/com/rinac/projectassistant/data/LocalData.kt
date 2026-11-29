@@ -73,6 +73,9 @@ interface ProjectDao {
     @Query("SELECT * FROM outbox WHERE status = 'waiting_for_sync' ORDER BY rowid LIMIT 20")
     suspend fun waitingOutbox(): List<OutboxRow>
 
+    @Query("SELECT * FROM updates WHERE serverSubmissionId IS NOT NULL")
+    suspend fun submittedUpdates(): List<UpdateRow>
+
     @Query("SELECT COUNT(*) FROM outbox WHERE status = 'waiting_for_sync'")
     fun watchWaitingCount(): Flow<Int>
 
