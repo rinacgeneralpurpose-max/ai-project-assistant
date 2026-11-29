@@ -88,12 +88,13 @@ class ActivitySyncWorker(context: Context, params: WorkerParameters)
             }
             // Server states remain authoritative; update known submissions.
             val statuses = api.reviewStatuses(token)
-            for (record in dao.waitingOutbox()) {
-                // Waiting events must never be changed by a review refresh.
-                if (record.status != "waiting_for_sync") continue
+            for (update in dao.submittedUpdates()) {
+                val authoritative = statuses[update.serverSubmissionId] ?: continue
+                if (authoritative in setOf("pending_review", "approved", "rejected",
+                        "conflict", "applying", "applied", "reconciliation_required")) {
+                    dao.updateDraft(update.copy(syncState = "submitted_" + authoritative))
+                }
             }
-            // Submitted updates are refreshed by a separate repository operation
-            // when their server identifiers are available.
             return Result.success()
         } catch (cancel: CancellationException) { throw cancel }
           catch (error: MobileApi.HttpFailure) {
