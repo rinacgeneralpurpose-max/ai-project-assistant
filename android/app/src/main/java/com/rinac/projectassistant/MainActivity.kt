@@ -365,7 +365,10 @@ private fun UpdateDialog(
         projectTasks.any { it.id == id }
     } ?: matchedTask?.id
     val ambiguousDate = interpretation.warnings.any { it.contains("date", true) }
-    val cloudAllowed = signedIn && project?.source == "server" && !ambiguousDate
+    val validRemoteChange = transcript.length <= 1000 ||
+        interpretation.dueDate != null || interpretation.nextAction != null
+    val cloudAllowed = signedIn && project?.source == "server" &&
+        !ambiguousDate && validRemoteChange
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("New project update") },
@@ -443,7 +446,8 @@ private fun UpdateDialog(
                             style = MaterialTheme.typography.bodySmall)
                     }
                 } else {
-                    Text("Local save only · Sign in and use a synced project for review.",
+                    Text("Local save only · Sign in, select a synced project, " +
+                        "and confirm a valid field change for cloud review.",
                         style = MaterialTheme.typography.bodySmall)
                 }
             }
