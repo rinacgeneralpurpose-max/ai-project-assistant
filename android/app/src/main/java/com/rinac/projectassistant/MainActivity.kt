@@ -245,14 +245,15 @@ private fun ProjectAssistantApp(vm: MainViewModel = viewModel()) {
                 transcript = transcript,
                 onTranscript = { transcript = it },
                 projects = projects,
+                tasks = tasks,
                 signedIn = signedIn,
                 language = language,
                 onLanguage = { language = it },
                 onVoice = ::launchVoice,
                 voiceError = voiceError,
                 onDismiss = { showUpdate = false },
-                onSave = { projectId, cloud ->
-                    vm.saveUpdate(transcript, projectId, cloud)
+                onSave = { projectId, cloud, completedTaskId ->
+                    vm.saveUpdate(transcript, projectId, cloud, completedTaskId)
                     showUpdate = false
                 }
             )
@@ -335,13 +336,14 @@ private fun UpdateDialog(
     transcript: String,
     onTranscript: (String) -> Unit,
     projects: List<ProjectRow>,
+    tasks: List<TaskRow>,
     signedIn: Boolean,
     language: String,
     onLanguage: (String) -> Unit,
     onVoice: () -> Unit,
     voiceError: String,
     onDismiss: () -> Unit,
-    onSave: (String, Boolean) -> Unit
+    onSave: (String, Boolean, String?) -> Unit
 ) {
     val interpretation = remember(transcript, projects) {
         NaturalUpdateParser.parse(transcript,
@@ -353,6 +355,15 @@ private fun UpdateDialog(
     val project = projects.firstOrNull { it.id == chosen }
     var chooseProject by remember { mutableStateOf(false) }
     var sendForReview by rememberSaveable { mutableStateOf(true) }
+    var chosenTaskId by rememberSaveable { mutableStateOf("") }
+    var choosingTask by remember { mutableStateOf(false) }
+    val projectTasks = tasks.filter { it.projectId == chosen }
+    val matchedTask = projectTasks.filter {
+        transcript.contains(it.title, ignoreCase = true)
+    }.singleOrNull()
+    val completedTaskId = chosenTaskId.takeIf { id ->
+        projectTasks.any { it.id == id }
+    } ?: matchedTask?.id
     val ambiguousDate = interpretation.warnings.any { it.contains("date", true) }
     val cloudAllowed = signedIn && project?.source == "server" && !ambiguousDate
     AlertDialog(
@@ -403,6 +414,27 @@ private fun UpdateDialog(
                         color = MaterialTheme.colorScheme.error,
                         style = MaterialTheme.typography.bodySmall)
                 }
+                if (interpretation.taskCompletion) {
+                    Text("Task to mark complete", fontWeight = FontWeight.Medium)
+                    OutlinedButton(
+                        onClick = { choosingTask = true },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(projectTasks.firstOrNull { it.id == completedTaskId }?.title
+                            ?: "Select the completed task")
+                    }
+                    DropdownMenu(expanded = choosingTask,
+                        onDismissRequest = { choosingTask = false }) {
+                        projectTasks.forEach { task ->
+                            DropdownMenuItem(text = { Text(task.title) }, onClick = {
+                                chosenTaskId = task.id
+                                choosingTask = false
+                            })
+                        }
+                    }
+                    Text("Task completion is local; a queued server update requires review.",
+                        style = MaterialTheme.typography.bodySmall)
+                }
                 if (cloudAllowed) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(checked = sendForReview,
@@ -418,8 +450,10 @@ private fun UpdateDialog(
         },
         confirmButton = {
             Button(
-                enabled = transcript.isNotBlank() && project != null,
-                onClick = { if (chosen != null) onSave(chosen, cloudAllowed && sendForReview) }
+                enabled = transcript.isNotBlank() && project != null &&
+                    (!interpretation.taskCompletion || completedTaskId != null),
+                onClick = { if (chosen != null) onSave(chosen,
+                    cloudAllowed && sendForReview, completedTaskId) }
             ) { Text(if (cloudAllowed && sendForReview) "Save & queue" else "Save on phone") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
