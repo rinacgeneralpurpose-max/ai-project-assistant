@@ -12,6 +12,7 @@ from activity_workflow import ActivityWorkflow, write_enabled, WorkflowDisabled
 from activity_store import ActivityConflict, ActivityMissing, ActivityForbidden
 from activity_sheets import SheetConflict, SheetConfigurationError
 from activity_writer_preflight import assess as activity_writer_preflight
+from daily_update_store import DailyUpdateStore, DailyUpdateConflict
 
 app = Flask(__name__)
 
@@ -361,6 +362,48 @@ def activity_reconcile_api(submission_id):
                                           _activity_payload())
     return _activity_call(reconcile)
 
+
+
+@app.get("/daily-update")
+def daily_update_ui():
+    response = send_from_directory(app.static_folder, "daily-update.html")
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["Content-Security-Policy"] = (
+        "default-src 'none'; script-src 'self' https://accounts.google.com/gsi/client; "
+        "style-src 'self' https://accounts.google.com; "
+        "connect-src 'self' https://accounts.google.com; "
+        "frame-src https://accounts.google.com; "
+        "img-src 'self' data: https://*.googleusercontent.com; "
+        "base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    return response
+
+
+@app.route("/api/daily-updates", methods=["GET", "POST"])
+def daily_updates_api():
+    # Phase 4 daily notes are separate from reviewed Project Master mutations.
+    # No schema change runs at startup; the restricted runtime role needs
+    # explicit SELECT/INSERT on the new daily_project_updates table.
+    if not activity_enabled() or not os.environ.get("ACTIVITY_DATABASE_URL"):
+        return _api_response({"status": "unavailable"}), 503
+    if os.environ.get("DAILY_UPDATES_ENABLED", "").lower() != "true":
+        return _api_response({"status": "unavailable"}), 503
+    try:
+        identity = _activity_identity("requester")
+        store = DailyUpdateStore(os.environ["ACTIVITY_DATABASE_URL"])
+        if request.method == "POST":
+            return _api_response(store.save(identity.subject, _activity_payload()))
+        return _api_response(store.list(identity.subject, request.args.get("limit", "50")))
+    except (IdentityDenied, ActivityForbidden):
+        return _api_response({"status": "forbidden"}), 403
+    except DailyUpdateConflict:
+        return _api_response({"status": "conflict"}), 409
+    except ValueError:
+        return _api_response({"status": "invalid_request"}), 400
+    except Exception:
+        app.logger.exception("Daily update database operation failed")
+        return _api_response({"status": "error"}), 500
 
 
 if __name__ == "__main__":
