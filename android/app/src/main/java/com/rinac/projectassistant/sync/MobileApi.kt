@@ -92,12 +92,20 @@ class MobileApi {
     }
 
     suspend fun submit(token: String, update: UpdateRow): JSONObject {
-        val changes = JSONObject().put("Latest Update", update.transcript)
+        // Project Master limits each changed field to 1000 chars. Keep the full
+        // 4000-char transcript in the separate audited activity notes.
+        val changes = JSONObject()
+        if (update.transcript.length <= 1000) {
+            changes.put("Latest Update", update.transcript)
+        }
         if (!update.proposedAction.isNullOrBlank()) {
             changes.put("Next Action", update.proposedAction)
         }
         if (!update.proposedDue.isNullOrBlank()) {
             changes.put("Next Due Date", update.proposedDue)
+        }
+        require(changes.length() > 0) {
+            "Long notes require a proposed date or next action for server review"
         }
         val body = JSONObject().put("project_id", update.projectId)
             .put("transcript", update.transcript)
