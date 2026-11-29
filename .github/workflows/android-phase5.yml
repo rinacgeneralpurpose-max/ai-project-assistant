@@ -1,0 +1,39 @@
+name: Phase 5 Android build and unit tests
+on:
+  push:
+    branches: [feature/phase5-natural-language-updates]
+    paths:
+      - 'android/**'
+      - '.github/workflows/android-phase5.yml'
+  pull_request:
+    paths:
+      - 'android/**'
+      - '.github/workflows/android-phase5.yml'
+permissions:
+  contents: read
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Install Android platform
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+      - name: Compile Android app and run local parser tests
+        working-directory: android
+        run: gradle :app:assembleDebug :app:testDebugUnitTest --no-daemon --stacktrace
+      - name: Publish unsigned debug APK for CI inspection
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: phase5-debug-apk-unsigned
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 7
