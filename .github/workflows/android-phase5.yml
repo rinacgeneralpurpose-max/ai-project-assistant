@@ -32,10 +32,10 @@ jobs:
       - name: Compile Android app and run local parser tests
         working-directory: android
         run: gradle :app:assembleDebug :app:testDebugUnitTest --no-daemon --stacktrace
-      - name: Publish unsigned debug APK for CI inspection
+      - name: Publish debug-signed APK for test installation
         if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: phase5-debug-apk-unsigned
+          name: phase5-debug-apk
           path: android/app/build/outputs/apk/debug/app-debug.apk
           retention-days: 7
