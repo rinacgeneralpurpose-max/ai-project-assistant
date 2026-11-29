@@ -18,7 +18,7 @@ JDK 17, Android SDK platform 35 and Gradle 8.9:
   cd android
   gradle :app:assembleDebug :app:testDebugUnitTest
 
-The GitHub Android CI workflow runs the same build and uploads an *unsigned debug* APK artifact only after a successful compile. Production requires a separately verified signed release build.
+The GitHub Android CI workflow runs the same build and uploads a *debug-signed* APK artifact (not a production release) only after a successful compile. Production requires a separately verified signed release build.
 
 ## Cloud integration and credentials
 The mobile app retrieves the **public** Web OAuth client ID from /api/activity/config and requests a Google ID token using Android Credential Manager. The Google Cloud project may also need an Android OAuth client configured with the package name and release/debug signing SHA-1. Actual sign-in must be tested on an Android device. Never embed service account credentials or the dashboard's PROJECT_API_KEY.
