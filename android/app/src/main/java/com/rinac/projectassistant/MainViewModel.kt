@@ -95,7 +95,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 val parsed = NaturalUpdateParser.parse(text, projects.value.map {
                     com.rinac.projectassistant.core.KnownProject(it.id, it.client, it.name)
                 })
-                require(parsed.warnings.none { it.contains("date", true) }) {
+                require(!queue || parsed.warnings.none { it.contains("date", true) }) {
                     "Date is ambiguous. Edit the note before queuing for review."
                 }
                 repository.saveUpdate(parsed, projectId, queue)
