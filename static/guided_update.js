@@ -103,7 +103,7 @@
     if (!source) return null;
     // "15-16 December" is a range, not a single due date.
     if (/\b\d{1,2}\s*(?:-|to)\s*\d{1,2}\s*[\p{L}]/iu.test(source) ||
-        /\b\d{1,2}\s+से\s+\d{1,2}\s+[\p{L}]/u.test(source)) return null;
+        /\b\d{1,2}\s+(?:से|और|and|to)\s+\d{1,2}\s+[\p{L}]/iu.test(source)) return null;
     const candidates = new Set();
     const add = (day, month, year) => {
       day = Number(day); month = Number(month); year = Number(year);
