@@ -89,7 +89,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun saveUpdate(text: String, projectId: String, queue: Boolean) {
+    fun saveUpdate(text: String, projectId: String, queue: Boolean,
+                   completedTaskId: String? = null) {
         viewModelScope.launch {
             try {
                 val parsed = NaturalUpdateParser.parse(text, projects.value.map {
@@ -98,7 +99,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 require(!queue || parsed.warnings.none { it.contains("date", true) }) {
                     "Date is ambiguous. Edit the note before queuing for review."
                 }
-                repository.saveUpdate(parsed, projectId, queue)
+                repository.saveUpdate(parsed, projectId, queue, completedTaskId)
                 _status.value = if (queue) "Saved on phone · Awaiting authenticated sync" else
                     "Saved on phone only"
             } catch (error: Exception) {
