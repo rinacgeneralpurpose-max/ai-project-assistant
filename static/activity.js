@@ -10,6 +10,13 @@
   let requestInFlight = false;
   let generation = 0;
   let activeRecognition = null;
+  // Reuses this page's verified Google ID token and durable activity API.
+  // Guided updates do not get the token or mutate Sheets directly.
+  const guidedAssistant = window.GuidedUpdate?.create({
+    request: body => api("/api/activity/requests", "POST", body),
+    canSubmit: () => hasIdentity() && role("requester") && !requestInFlight,
+    onSubmitted: () => refresh()
+  }) || null;
   const text = (id, value) => { $(id).textContent = String(value ?? ""); };
   const add = (node, tag, value) => {
     const el = document.createElement(tag);
@@ -21,6 +28,7 @@
   const hasIdentity = () => Boolean(idToken);
   function updateControls() {
     $("submit").disabled = !hasIdentity() || !role("requester") || requestInFlight;
+    guidedAssistant?.updateAuthorization();
     $("refresh").disabled = !hasIdentity();
     $("writerPreflight").disabled = !hasIdentity() || !role("applier");
     $("signout").disabled = !hasIdentity();
@@ -39,6 +47,7 @@
     generation++;
     idToken = ""; subject = ""; roles = new Set(); selected = null;
     requestKey = null; requestInFlight = false;
+    guidedAssistant?.reset();
     $("selectedPanel").hidden = true;
     $("queue").replaceChildren();
     $("details").replaceChildren(); $("changes").replaceChildren();
