@@ -70,6 +70,9 @@ interface ProjectDao {
     @Query("SELECT * FROM projects WHERE id = :id LIMIT 1")
     suspend fun getProject(id: String): ProjectRow?
 
+    @Query("SELECT * FROM tasks WHERE projectId = :projectId AND title = :title COLLATE NOCASE AND status = 'pending' LIMIT 1")
+    suspend fun findPendingTask(projectId: String, title: String): TaskRow?
+
     @Query("SELECT * FROM tasks WHERE id = :id LIMIT 1")
     suspend fun getTask(id: String): TaskRow?
 
