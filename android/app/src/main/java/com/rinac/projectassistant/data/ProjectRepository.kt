@@ -26,6 +26,20 @@ class ProjectRepository(private val context: Context) {
         return id
     }
 
+    private fun classifyStage(text: String): String? {
+        val t = text.lowercase()
+        return when {
+            listOf("dispatch", "despatch", "shipment", "डिस्पैच").any(t::contains) -> "Dispatch"
+            listOf("production", "manufacturing", "प्रोडक्शन").any(t::contains) -> "Production"
+            listOf("purchase order", " po ", "ऑर्डर", "order received").any(t::contains) -> "Order Processing"
+            listOf("quotation", "quote", "offer", "कोटेशन", "रेट भेज").any(t::contains) -> "Quotation"
+            listOf("follow up", "follow-up", "फॉलोअप", "फॉलो अप").any(t::contains) -> "Follow-up"
+            listOf("drawing", "requirement", "specification", "boq", "ड्रॉइंग").any(t::contains) -> "Requirement Assessment"
+            listOf("meeting", "inquiry", "enquiry", "मीटिंग", "पूछताछ").any(t::contains) -> "Initial Communication"
+            else -> null
+        }
+    }
+
     suspend fun addLocalProject(id: String, client: String, name: String) {
         require(id.isNotBlank() && id.length <= 100)
         val key = id.trim()
@@ -70,8 +84,19 @@ class ProjectRepository(private val context: Context) {
             proposedAction = parsed.nextAction,
             syncState = if (queueForReview) "waiting_for_sync" else "local_only"
         )
+        val project = requireNotNull(dao.getProject(selectedProjectId))
+        val newStage = classifyStage(parsed.original) ?: project.stage
         db.withTransaction {
+            if (newStage != project.stage) {
+                dao.putProject(project.copy(stage = newStage, updatedAt = System.currentTimeMillis()))
+            }
             dao.putUpdate(row)
+            val action = parsed.nextAction?.trim().orEmpty()
+            if (action.isNotBlank() && action.length <= 300 &&
+                dao.findPendingTask(selectedProjectId, action) == null) {
+                dao.putTask(TaskRow(UUID.randomUUID().toString(), selectedProjectId,
+                    action, newStage, parsed.dueDate))
+            }
             if (completedTask != null) {
                 dao.putTask(completedTask.copy(
                     status = "complete", updatedAt = System.currentTimeMillis()
