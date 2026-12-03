@@ -61,6 +61,9 @@ interface ProjectDao {
     @Query("SELECT * FROM tasks WHERE projectId = :projectId ORDER BY stage, title")
     fun watchProjectTasks(projectId: String): Flow<List<TaskRow>>
 
+    @Query("SELECT * FROM tasks WHERE projectId = :projectId ORDER BY stage, title")
+    suspend fun getProjectTasks(projectId: String): List<TaskRow>
+
     @Query("SELECT * FROM updates ORDER BY createdAt DESC")
     fun watchUpdates(): Flow<List<UpdateRow>>
 
