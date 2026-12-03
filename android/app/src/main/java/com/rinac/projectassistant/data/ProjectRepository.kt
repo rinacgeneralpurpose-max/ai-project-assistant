@@ -56,8 +56,13 @@ class ProjectRepository(context: Context) {
     /** Older local projects also receive the fixed template without deleting data. */
     suspend fun ensureProjectTemplate(projectId: String) = db.withTransaction {
         val project = dao.getProject(projectId) ?: return@withTransaction
-        val stage = project.stage.ifBlank { SalesWorkflow.LEAD }
-        if (project.stage.isBlank()) dao.putProject(project.copy(stage = stage))
+        val stage = when (project.stage) {
+            SalesWorkflow.LEAD, SalesWorkflow.OPPORTUNITY, SalesWorkflow.PROJECT,
+            SalesWorkflow.GENERAL, SalesWorkflow.LOST, SalesWorkflow.HANDOVER -> project.stage
+            "Quotation", "Follow-up", "Order Processing", "Requirement Assessment" -> SalesWorkflow.OPPORTUNITY
+            else -> SalesWorkflow.LEAD
+        }
+        if (project.stage != stage) dao.putProject(project.copy(stage = stage))
         ensureTemplate(projectId, stage)
     }
 
