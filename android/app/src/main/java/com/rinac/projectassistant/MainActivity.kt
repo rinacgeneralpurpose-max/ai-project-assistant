@@ -107,7 +107,9 @@ private fun ProjectAssistantApp(vm: MainViewModel = viewModel()) {
                 voiceError = ""
                 tts?.speak("मैंने आपका अपडेट सुना है। कृपया जाँचें।",
                     TextToSpeech.QUEUE_FLUSH, null, "review")
-            } else voiceError = "No speech recognized; type your update."
+            } else voiceError = "No speech recognized. Type your update or try English."
+        } else {
+            voiceError = "Voice input was cancelled or unavailable. You can type the update."
         }
     }
     fun launchVoice() {
@@ -115,17 +117,18 @@ private fun ProjectAssistantApp(vm: MainViewModel = viewModel()) {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,
                 RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, language)
-            putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+            putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, false)
             putExtra(RecognizerIntent.EXTRA_PROMPT,
                 if (language == "hi-IN") "प्रोजेक्ट अपडेट बोलिए" else "Speak project update")
         }
         try { voiceLauncher.launch(intent) }
-        catch (_: ActivityNotFoundException) {
-            voiceError = "No phone voice recognizer installed; type instead."
+        catch (error: Exception) {
+            voiceError = "Google speech recognition unavailable. Type the update or try another language."
         }
     }
     suspend fun googleSignIn() {
         try {
+            voiceError = "Opening Google sign-in…"
             val clientId = com.rinac.projectassistant.sync.MobileApi().publicGoogleClientId()
             require(clientId.isNotBlank()) { "Google sign-in is not configured on Render" }
             val option = GetGoogleIdOption.Builder()
@@ -144,7 +147,8 @@ private fun ProjectAssistantApp(vm: MainViewModel = viewModel()) {
             val token = GoogleIdTokenCredential.createFrom(credential.data).idToken
             vm.connect(token)
         } catch (error: Exception) {
-            voiceError = error.message ?: "Google sign-in failed"
+            voiceError = "Google sign-in unavailable (" + error.javaClass.simpleName +
+                "). Check Android OAuth package name and signing SHA-1, Play Services, and requester authorization."
         }
     }
 
@@ -183,7 +187,6 @@ private fun ProjectAssistantApp(vm: MainViewModel = viewModel()) {
                             transcript = ""
                             voiceError = ""
                             showUpdate = true
-                            launchVoice()
                         },
                         modifier = Modifier.fillMaxWidth().height(60.dp),
                         shape = RoundedCornerShape(16.dp)
