@@ -21,6 +21,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val updates = repository.updates.stateIn(
         viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    init {
+        // Backfill stage templates for projects saved by older app versions.
+        viewModelScope.launch {
+            repository.projects.collect { list ->
+                list.forEach { repository.ensureProjectTemplate(it.id) }
+            }
+        }
+    }
     private val _status = MutableStateFlow("Offline mode · Data stays on this phone")
     val status: StateFlow<String> = _status.asStateFlow()
 
