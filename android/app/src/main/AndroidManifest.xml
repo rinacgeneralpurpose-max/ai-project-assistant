@@ -7,7 +7,7 @@
     <application
         android:allowBackup="false"
         android:fullBackupContent="false"
-        android:label="Rinac Assistant Offline"
+        android:label="Rinac Assistant 0.4"
         android:supportsRtl="true"
         android:theme="@android:style/Theme.Material.Light.NoActionBar"
         android:usesCleartextTraffic="false">
