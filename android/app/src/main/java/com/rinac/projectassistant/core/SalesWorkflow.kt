@@ -37,7 +37,9 @@ object SalesWorkflow {
         Template(PROJECT, 5, "Obtain JTS number (project ID)")
     )
     private val completed = listOf("received", "done", "completed", "finished",
-        "submitted", "sent", "approved", "हो गया", "मिल गया", "कर दिया", "भेज दिया",
+        "submitted", "sent", "approved", "responded", "visited", "confirmed",
+        "finalized", "generated", "collected", "shared",
+        "हो गया", "मिल गया", "कर दिया", "भेज दिया", "किया",
         "मिल गई", "हो गई", "आ गया", "आ गई", "प्राप्त")
     private fun hasAny(text: String, vararg terms: String): Boolean =
         terms.any { text.contains(it, ignoreCase = true) }
@@ -54,6 +56,11 @@ object SalesWorkflow {
     /** Only explicit outcomes advance stages; a mention of quotation is not enough. */
     fun interpret(text: String, currentStage: String, completedTasks: Set<Pair<String, Int>>): Decision {
         val t = text.lowercase()
+        val clauses = t.split(Regex("(?iu)[,;।.!]|\\b(?:but|however|लेकिन|परंतु)\\b"))
+            .map(String::trim).filter(String::isNotBlank)
+        fun positiveFor(vararg phrases: String): Boolean = clauses.any { clause ->
+            phrases.any { clause.contains(it, ignoreCase = true) } && isAffirmative(clause)
+        }
         if (currentStage in listOf(GENERAL, LOST, HANDOVER)) return Decision(null, note = "Closed record")
         if (currentStage == LEAD) {
             if (hasAny(t, "general enquiry", "general inquiry", "general information", "सामान्य जानकारी", "जनरल इन्क्वायरी"))
@@ -66,16 +73,14 @@ object SalesWorkflow {
             if (hasAny(t, "order lost", "lost opportunity", "closed lost", "ऑर्डर नहीं मिला", "डील हार"))
                 return Decision(LOST, setOf(OPPORTUNITY to 7), note = "Opportunity closed lost")
             val po = completedTasks.contains(OPPORTUNITY to 9) ||
-                (hasAny(t, "po received", "purchase order received", "po मिल गया", "परचेज ऑर्डर मिल") &&
-                    !hasAny(t, "not received", "pending", "नहीं मिला"))
+                positiveFor("po received", "purchase order received", "po मिल गया", "परचेज ऑर्डर मिल")
             val advance = completedTasks.contains(OPPORTUNITY to 10) ||
-                (hasAny(t, "advance received", "advance payment received", "advance paid",
-                    "एडवांस मिल गया", "एडवांस आ गया", "अग्रिम भुगतान") &&
-                    !hasAny(t, "not received", "pending", "नहीं मिला"))
+                positiveFor("advance received", "advance payment received", "advance paid",
+                    "एडवांस मिल गया", "एडवांस आ गया", "अग्रिम भुगतान")
             val matched = buildSet {
                 if (po) add(OPPORTUNITY to 9)
                 if (advance) add(OPPORTUNITY to 10)
-                if (hasAny(t, "order confirmed", "order received", "order booked",
+                if (positiveFor("order confirmed", "order received", "order booked",
                         "ऑर्डर कन्फर्म", "ऑर्डर मिल गया")) add(OPPORTUNITY to 7)
             }
             val orderConfirmed = matched.contains(OPPORTUNITY to 7) ||
@@ -108,9 +113,11 @@ object SalesWorkflow {
                 5 to listOf("jts number", "jts generated", "jts received", "जेटीएस"))
             else -> emptyList()
         }
-        val done = if (isAffirmative(t)) matching.filter { (_, keys) ->
-            keys.any { t.contains(it, ignoreCase = true) }
-        }.map { stage to it.first }.toSet() else emptySet()
+        val done = matching.filter { (_, keys) ->
+            clauses.any { clause ->
+                isAffirmative(clause) && keys.any { clause.contains(it, ignoreCase = true) }
+            }
+        }.map { stage to it.first }.toSet()
         if (stage == PROJECT && done.contains(PROJECT to 5)) {
             return Decision(HANDOVER, done, note = "JTS received; sales team's role complete")
         }
