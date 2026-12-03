@@ -67,9 +67,6 @@ class ProjectRepository(private val context: Context) {
                            queueForReview: Boolean, completedTaskId: String? = null) {
         require(parsed.original.isNotBlank() && parsed.original.length <= 4000)
         require(dao.getProject(selectedProjectId) != null) { "Select a cached project" }
-        require(parsed.projectId == null || parsed.projectId == selectedProjectId) {
-            "The spoken Project ID differs from the selected project. Correct it first."
-        }
         val completedTask = completedTaskId?.let { dao.getTask(it) }
         require(completedTaskId == null || (completedTask != null &&
             completedTask.projectId == selectedProjectId && completedTask.status == "pending")) {
