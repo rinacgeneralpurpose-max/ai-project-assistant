@@ -22,7 +22,6 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Mic
-import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -34,16 +33,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
-import androidx.credentials.CredentialManager
-import androidx.credentials.CustomCredential
-import androidx.credentials.GetCredentialRequest
-import com.google.android.libraries.identity.googleid.GetGoogleIdOption
-import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.rinac.projectassistant.core.KnownProject
 import com.rinac.projectassistant.core.NaturalUpdateParser
 import com.rinac.projectassistant.data.ProjectRow
 import com.rinac.projectassistant.data.TaskRow
-import kotlinx.coroutines.launch
 import java.util.Locale
 
 class MainActivity : ComponentActivity() {
@@ -61,12 +54,8 @@ private fun ProjectAssistantApp(vm: MainViewModel = viewModel()) {
     val projects by vm.projects.collectAsState()
     val tasks by vm.pendingTasks.collectAsState()
     val updates by vm.updates.collectAsState()
-    val waiting by vm.waitingCount.collectAsState()
     val status by vm.status.collectAsState()
-    val signedIn by vm.authenticated.collectAsState()
     val context = LocalContext.current
-    val activity = context as ComponentActivity
-    val scope = rememberCoroutineScope()
     var showUpdate by rememberSaveable { mutableStateOf(false) }
     var showProject by rememberSaveable { mutableStateOf(false) }
     var taskForProject by rememberSaveable { mutableStateOf<String?>(null) }
@@ -126,32 +115,6 @@ private fun ProjectAssistantApp(vm: MainViewModel = viewModel()) {
             voiceError = "Google speech recognition unavailable. Type the update or try another language."
         }
     }
-    suspend fun googleSignIn() {
-        try {
-            voiceError = "Opening Google sign-in…"
-            val clientId = com.rinac.projectassistant.sync.MobileApi().publicGoogleClientId()
-            require(clientId.isNotBlank()) { "Google sign-in is not configured on Render" }
-            val option = GetGoogleIdOption.Builder()
-                .setFilterByAuthorizedAccounts(false)
-                .setServerClientId(clientId)
-                .build()
-            val request = GetCredentialRequest.Builder()
-                .addCredentialOption(option).build()
-            val response = CredentialManager.create(activity)
-                .getCredential(context = activity, request = request)
-            val credential = response.credential
-            require(credential is CustomCredential &&
-                credential.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
-                "Google did not return a valid ID token"
-            }
-            val token = GoogleIdTokenCredential.createFrom(credential.data).idToken
-            vm.connect(token)
-        } catch (error: Exception) {
-            voiceError = "Google sign-in unavailable (" + error.javaClass.simpleName +
-                "). Check Android OAuth package name and signing SHA-1, Play Services, and requester authorization."
-        }
-    }
-
     MaterialTheme(colorScheme = lightColorScheme(
         primary = Forest,
         background = Light,
@@ -171,14 +134,7 @@ private fun ProjectAssistantApp(vm: MainViewModel = viewModel()) {
                             Text("Pending tasks", style = MaterialTheme.typography.bodyMedium,
                                 color = Color.DarkGray)
                         }
-                        TextButton(onClick = {
-                            if (signedIn) vm.requestSync()
-                            else scope.launch { googleSignIn() }
-                        }) {
-                            Icon(Icons.Default.Sync, null)
-                            Spacer(Modifier.width(4.dp))
-                            Text(if (signedIn) "Sync" else "Sign in")
-                        }
+                        Text("Offline · On this phone", style = MaterialTheme.typography.labelMedium)
                     }
                 }
                 item {
@@ -210,8 +166,7 @@ private fun ProjectAssistantApp(vm: MainViewModel = viewModel()) {
                                 Text("No projects saved on this phone",
                                     fontWeight = FontWeight.SemiBold)
                                 Spacer(Modifier.height(6.dp))
-                                Text("Add a local project or sign in to cache your assigned projects. " +
-                                    "After a sync, they stay accessible offline.")
+                                Text("Add a project to start. All data stays on this phone.")
                             }
                         }
                     }
@@ -222,12 +177,7 @@ private fun ProjectAssistantApp(vm: MainViewModel = viewModel()) {
                         onAddTask = { taskForProject = project.id })
                 }
                 item {
-                    Text(
-                        if (waiting > 0) "Saved on phone · " + waiting + " waiting to sync" else
-                            "Phone storage · " + updates.size + " local updates",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Color.DarkGray
-                    )
+                    Text("Phone storage · " + updates.size + " local updates", style = MaterialTheme.typography.bodySmall, color = Color.DarkGray)
                     Spacer(Modifier.height(5.dp))
                     Text(status, style = MaterialTheme.typography.bodySmall,
                         color = Color.DarkGray)
@@ -235,9 +185,6 @@ private fun ProjectAssistantApp(vm: MainViewModel = viewModel()) {
                         Spacer(Modifier.height(5.dp))
                         Text(voiceError, color = MaterialTheme.colorScheme.error,
                             style = MaterialTheme.typography.bodySmall)
-                    }
-                    if (signedIn) {
-                        TextButton(onClick = vm::signOut) { Text("Sign out") }
                     }
                 }
             }
@@ -249,14 +196,13 @@ private fun ProjectAssistantApp(vm: MainViewModel = viewModel()) {
                 onTranscript = { transcript = it },
                 projects = projects,
                 tasks = tasks,
-                signedIn = signedIn,
                 language = language,
                 onLanguage = { language = it },
                 onVoice = ::launchVoice,
                 voiceError = voiceError,
                 onDismiss = { showUpdate = false },
-                onSave = { projectId, cloud, completedTaskId ->
-                    vm.saveUpdate(transcript, projectId, cloud, completedTaskId)
+                onSave = { projectId, completedTaskId ->
+                    vm.saveUpdate(transcript, projectId, completedTaskId)
                     showUpdate = false
                 }
             )
@@ -340,13 +286,12 @@ private fun UpdateDialog(
     onTranscript: (String) -> Unit,
     projects: List<ProjectRow>,
     tasks: List<TaskRow>,
-    signedIn: Boolean,
     language: String,
     onLanguage: (String) -> Unit,
     onVoice: () -> Unit,
     voiceError: String,
     onDismiss: () -> Unit,
-    onSave: (String, Boolean, String?) -> Unit
+    onSave: (String, String?) -> Unit
 ) {
     val interpretation = remember(transcript, projects) {
         NaturalUpdateParser.parse(transcript,
@@ -357,7 +302,6 @@ private fun UpdateDialog(
     val chosen = projectId.takeIf { id -> projects.any { it.id == id } } ?: inferred
     val project = projects.firstOrNull { it.id == chosen }
     var chooseProject by remember { mutableStateOf(false) }
-    var sendForReview by rememberSaveable { mutableStateOf(true) }
     var chosenTaskId by rememberSaveable { mutableStateOf("") }
     var choosingTask by remember { mutableStateOf(false) }
     val projectTasks = tasks.filter { it.projectId == chosen }
@@ -367,11 +311,6 @@ private fun UpdateDialog(
     val completedTaskId = chosenTaskId.takeIf { id ->
         projectTasks.any { it.id == id }
     } ?: matchedTask?.id
-    val ambiguousDate = interpretation.warnings.any { it.contains("date", true) }
-    val validRemoteChange = transcript.length <= 1000 ||
-        interpretation.dueDate != null || interpretation.nextAction != null
-    val cloudAllowed = signedIn && project?.source == "server" &&
-        !ambiguousDate && validRemoteChange
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("New project update") },
@@ -438,30 +377,18 @@ private fun UpdateDialog(
                             })
                         }
                     }
-                    Text("Task completion is local; a queued server update requires review.",
+                    Text("Task completion is saved on this phone.",
                         style = MaterialTheme.typography.bodySmall)
                 }
-                if (cloudAllowed) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(checked = sendForReview,
-                            onCheckedChange = { sendForReview = it })
-                        Text("Queue for independent review when online",
-                            style = MaterialTheme.typography.bodySmall)
-                    }
-                } else {
-                    Text("Local save only · Sign in, select a synced project, " +
-                        "and confirm a valid field change for cloud review.",
-                        style = MaterialTheme.typography.bodySmall)
-                }
+                Text("Offline mode · No account or internet connection required.", style = MaterialTheme.typography.bodySmall)
             }
         },
         confirmButton = {
             Button(
                 enabled = transcript.isNotBlank() && project != null &&
                     (!interpretation.taskCompletion || completedTaskId != null),
-                onClick = { if (chosen != null) onSave(chosen,
-                    cloudAllowed && sendForReview, completedTaskId) }
-            ) { Text(if (cloudAllowed && sendForReview) "Save & queue" else "Save on phone") }
+                onClick = { if (chosen != null) onSave(chosen, completedTaskId) }
+            ) { Text("Save on phone") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
     )
@@ -479,7 +406,7 @@ private fun LocalProjectDialog(onDismiss: () -> Unit,
             OutlinedTextField(id, { id = it }, label = { Text("Exact Project ID") })
             OutlinedTextField(client, { client = it }, label = { Text("Client name") })
             OutlinedTextField(name, { name = it }, label = { Text("Project name") })
-            Text("Local projects are not automatically created on the server.",
+            Text("Project data is stored only on this device.",
                 style = MaterialTheme.typography.bodySmall)
         } },
         confirmButton = { Button(enabled = id.isNotBlank() && client.isNotBlank(),
