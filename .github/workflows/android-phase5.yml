@@ -32,6 +32,10 @@ jobs:
       - name: Compile Android app and run local parser tests
         working-directory: android
         run: gradle :app:assembleDebug :app:testDebugUnitTest --no-daemon --stacktrace
+      - name: Print Android debug signing SHA-1 for OAuth registration
+        run: |
+          echo "Package ID: com.rinac.projectassistant.nativepreview3"
+          keytool -list -v -keystore "$HOME/.android/debug.keystore" -alias androiddebugkey -storepass android -keypass android | grep -E 'SHA1:|SHA-1:' || true
       - name: Publish debug-signed APK for test installation
         if: success()
         uses: actions/upload-artifact@v4
