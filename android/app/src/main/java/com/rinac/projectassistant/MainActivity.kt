@@ -222,8 +222,8 @@ private fun ProjectAssistantApp(vm: MainViewModel = viewModel()) {
                 onVoice = ::launchVoice,
                 voiceError = voiceError,
                 onDismiss = { showUpdate = false },
-                onSave = { projectId, newProjectName, completedTaskId ->
-                    vm.saveUpdate(transcript, projectId, newProjectName, completedTaskId)
+                onSave = { projectId, newProjectName ->
+                    vm.saveUpdate(transcript, projectId, newProjectName)
                     showUpdate = false
                 }
             )
@@ -325,7 +325,7 @@ private fun UpdateDialog(
     onVoice: () -> Unit,
     voiceError: String,
     onDismiss: () -> Unit,
-    onSave: (String?, String?, String?) -> Unit
+    onSave: (String?, String?) -> Unit
 ) {
     val interpretation = remember(transcript, projects) {
         NaturalUpdateParser.parse(transcript,
@@ -347,15 +347,17 @@ private fun UpdateDialog(
     }
     var proposedName by rememberSaveable { mutableStateOf("") }
     var suggestNew by rememberSaveable { mutableStateOf(false) }
-    var chosenTaskId by rememberSaveable { mutableStateOf("") }
-    var choosingTask by remember { mutableStateOf(false) }
     val projectTasks = tasks.filter { it.projectId == chosen }
-    val matchedTask = projectTasks.filter {
-        transcript.contains(it.title, ignoreCase = true)
-    }.singleOrNull()
-    val completedTaskId = chosenTaskId.takeIf { id ->
-        projectTasks.any { it.id == id }
-    } ?: matchedTask?.id
+    val workflowStage = project?.stage?.ifBlank { SalesWorkflow.LEAD } ?: SalesWorkflow.LEAD
+    val completedCodes = SalesWorkflow.templates.filter { template ->
+        projectTasks.any { task ->
+            task.stage == template.stage && task.title == template.title &&
+                task.status == "complete"
+        }
+    }.map { it.stage to it.index }.toSet()
+    val predicted = remember(transcript, workflowStage, completedCodes) {
+        SalesWorkflow.interpret(transcript, workflowStage, completedCodes)
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("New project update") },
@@ -385,7 +387,7 @@ private fun UpdateDialog(
                 DropdownMenu(expanded = chooseProject, onDismissRequest = { chooseProject = false }) {
                     projects.forEach { item ->
                         DropdownMenuItem(text = {
-                            Text(item.client + " · " + item.id)
+                            Text(item.client)
                         }, onClick = {
                             projectId = item.id
                             chooseProject = false
@@ -418,25 +420,29 @@ private fun UpdateDialog(
                         color = MaterialTheme.colorScheme.error,
                         style = MaterialTheme.typography.bodySmall)
                 }
-                if (interpretation.taskCompletion) {
-                    Text("Task to mark complete", fontWeight = FontWeight.Medium)
-                    OutlinedButton(
-                        onClick = { choosingTask = true },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(projectTasks.firstOrNull { it.id == completedTaskId }?.title
-                            ?: "Select the completed task")
+                if (predicted.complete.isNotEmpty()) {
+                    Text("Detected completed tasks", fontWeight = FontWeight.SemiBold)
+                    predicted.complete.forEach { code ->
+                        val title = SalesWorkflow.templates.firstOrNull {
+                            it.stage == code.first && it.index == code.second
+                        }?.title ?: "Task"
+                        Text("✓ " + title, style = MaterialTheme.typography.bodySmall)
                     }
-                    DropdownMenu(expanded = choosingTask,
-                        onDismissRequest = { choosingTask = false }) {
-                        projectTasks.forEach { task ->
-                            DropdownMenuItem(text = { Text(task.title) }, onClick = {
-                                chosenTaskId = task.id
-                                choosingTask = false
-                            })
-                        }
-                    }
-                    Text("Task completion is saved on this phone.",
+                }
+                if (predicted.skip.isNotEmpty()) {
+                    Text("Marked not applicable: " + predicted.skip.mapNotNull { code ->
+                        SalesWorkflow.templates.firstOrNull {
+                            it.stage == code.first && it.index == code.second
+                        }?.title
+                    }.joinToString(", "), style = MaterialTheme.typography.bodySmall)
+                }
+                if (predicted.nextStage != null) {
+                    Text("Stage outcome: " + predicted.nextStage,
+                        color = Forest, fontWeight = FontWeight.SemiBold)
+                }
+                if (predicted.note != null) {
+                    Text(predicted.note,
+                        color = MaterialTheme.colorScheme.error,
                         style = MaterialTheme.typography.bodySmall)
                 }
                 Text("Offline mode · No account or internet connection required.", style = MaterialTheme.typography.bodySmall)
@@ -447,10 +453,10 @@ private fun UpdateDialog(
                 enabled = transcript.isNotBlank() &&
                     (project != null || (suggestNew &&
                         (proposedName.ifBlank { projectSuggestion }).isNotBlank())) &&
-                    (!interpretation.taskCompletion || completedTaskId != null),
+                    true,
                 onClick = {
                     onSave(chosen, if (chosen == null)
-                        proposedName.ifBlank { projectSuggestion } else null, completedTaskId)
+                        proposedName.ifBlank { projectSuggestion } else null)
                 }
             ) { Text("Save on phone") }
         },
