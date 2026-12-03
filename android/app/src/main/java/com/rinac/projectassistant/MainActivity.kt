@@ -138,30 +138,29 @@ private fun ProjectAssistantApp(vm: MainViewModel = viewModel()) {
         surface = Color.White
     )) {
         Scaffold(containerColor = Light) { padding ->
-            LazyColumn(
-                modifier = Modifier.fillMaxSize().padding(padding),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 22.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
-                item {
+            Column(Modifier.fillMaxSize().padding(padding)) {
+                // The single primary action occupies the top fifth of the display.
+                Column(
+                    modifier = Modifier.fillMaxWidth().fillMaxHeight(0.20f)
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.SpaceBetween
+                ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("My Projects", style = MaterialTheme.typography.headlineMedium,
+                            Text("My Projects", style = MaterialTheme.typography.headlineSmall,
                                 fontWeight = FontWeight.Bold)
-                            Text("Pending tasks", style = MaterialTheme.typography.bodyMedium,
+                            Text("Pending tasks", style = MaterialTheme.typography.bodySmall,
                                 color = Color.DarkGray)
                         }
-                        Text("Offline · On this phone", style = MaterialTheme.typography.labelMedium)
+                        Text("Offline", style = MaterialTheme.typography.labelMedium)
                     }
-                }
-                item {
                     Button(
                         onClick = {
                             transcript = ""
                             voiceError = ""
                             showUpdate = true
                         },
-                        modifier = Modifier.fillMaxWidth().height(60.dp),
+                        modifier = Modifier.fillMaxWidth().height(56.dp),
                         shape = RoundedCornerShape(16.dp)
                     ) {
                         Icon(Icons.Default.Mic, null)
@@ -169,39 +168,47 @@ private fun ProjectAssistantApp(vm: MainViewModel = viewModel()) {
                         Text("Add / Update Project", style = MaterialTheme.typography.titleMedium)
                     }
                 }
-                item {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Projects & tasks", style = MaterialTheme.typography.titleMedium,
-                            modifier = Modifier.weight(1f))
-                        TextButton(onClick = { exportLauncher.launch("Rinac-Projects.xlsx") }) { Text("Export Excel") }
-                    }
-                }
-                if (projects.isEmpty()) {
+                // Remaining height is a scrollable, in-place expandable project list.
+                LazyColumn(
+                    modifier = Modifier.fillMaxWidth().weight(1f),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
                     item {
-                        Card {
-                            Column(Modifier.padding(20.dp)) {
-                                Text("No projects saved on this phone",
-                                    fontWeight = FontWeight.SemiBold)
-                                Spacer(Modifier.height(6.dp))
-                                Text("Use Add / Update to describe your first project. The app creates its ID automatically.")
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("Projects & tasks", style = MaterialTheme.typography.titleMedium,
+                                modifier = Modifier.weight(1f))
+                            TextButton(onClick = {
+                                exportLauncher.launch("Rinac-Projects.xlsx")
+                            }) { Text("Export Excel") }
+                        }
+                    }
+                    if (projects.isEmpty()) {
+                        item {
+                            Card {
+                                Column(Modifier.padding(20.dp)) {
+                                    Text("No projects saved on this phone",
+                                        fontWeight = FontWeight.SemiBold)
+                                    Spacer(Modifier.height(6.dp))
+                                    Text("Describe your project through Add / Update. The ID is created automatically.")
+                                }
                             }
                         }
                     }
-                }
-                items(projects, key = { it.id }) { project ->
-                    ProjectCard(project, tasks.filter { it.projectId == project.id },
-                        onComplete = vm::completeTask,
-                        onAddTask = { taskForProject = project.id })
-                }
-                item {
-                    Text("Phone storage · " + updates.size + " local updates", style = MaterialTheme.typography.bodySmall, color = Color.DarkGray)
-                    Spacer(Modifier.height(5.dp))
-                    Text(status, style = MaterialTheme.typography.bodySmall,
-                        color = Color.DarkGray)
-                    if (voiceError.isNotBlank()) {
-                        Spacer(Modifier.height(5.dp))
-                        Text(voiceError, color = MaterialTheme.colorScheme.error,
-                            style = MaterialTheme.typography.bodySmall)
+                    items(projects, key = { it.id }) { project ->
+                        ProjectCard(project, tasks.filter { it.projectId == project.id },
+                            onComplete = vm::completeTask,
+                            onAddTask = { taskForProject = project.id })
+                    }
+                    item {
+                        Text("Phone storage · " + updates.size + " local updates",
+                            style = MaterialTheme.typography.bodySmall, color = Color.DarkGray)
+                        Text(status, style = MaterialTheme.typography.bodySmall,
+                            color = Color.DarkGray)
+                        if (voiceError.isNotBlank()) {
+                            Text(voiceError, color = MaterialTheme.colorScheme.error,
+                                style = MaterialTheme.typography.bodySmall)
+                        }
                     }
                 }
             }
