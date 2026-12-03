@@ -8,11 +8,11 @@ android {
     namespace = "com.rinac.projectassistant"
     compileSdk = 35
     defaultConfig {
-        applicationId = "com.rinac.projectassistant.nativepreview2"
+        applicationId = "com.rinac.projectassistant.nativepreview3"
         minSdk = 26
         targetSdk = 35
-        versionCode = 4
-        versionName = "0.2.2"
+        versionCode = 5
+        versionName = "0.2.3"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     compileOptions {
