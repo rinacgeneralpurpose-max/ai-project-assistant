@@ -37,7 +37,9 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
-import com.google.android.libraries.identity.googleid.GetGoogleIdOption
+import androidx.credentials.exceptions.NoCredentialException
+import androidx.credentials.exceptions.GetCredentialCancellationException
+import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.rinac.projectassistant.core.KnownProject
 import com.rinac.projectassistant.core.NaturalUpdateParser
@@ -73,6 +75,7 @@ private fun ProjectAssistantApp(vm: MainViewModel = viewModel()) {
     var transcript by rememberSaveable { mutableStateOf("") }
     var language by rememberSaveable { mutableStateOf("hi-IN") }
     var voiceError by rememberSaveable { mutableStateOf("") }
+    var signInError by rememberSaveable { mutableStateOf("") }
 
     var tts by remember { mutableStateOf<TextToSpeech?>(null) }
     DisposableEffect(context) {
@@ -127,28 +130,29 @@ private fun ProjectAssistantApp(vm: MainViewModel = viewModel()) {
         }
     }
     suspend fun googleSignIn() {
+        signInError = ""
         try {
-            voiceError = "Opening Google sign-in…"
+            // Explicit button press uses Google's account chooser.
             val clientId = com.rinac.projectassistant.sync.MobileApi().publicGoogleClientId()
-            require(clientId.isNotBlank()) { "Google sign-in is not configured on Render" }
-            val option = GetGoogleIdOption.Builder()
-                .setFilterByAuthorizedAccounts(false)
-                .setServerClientId(clientId)
-                .build()
-            val request = GetCredentialRequest.Builder()
-                .addCredentialOption(option).build()
+            require(clientId.isNotBlank()) { "Server Google OAuth client is not configured." }
+            val option = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()
+            val request = GetCredentialRequest.Builder().addCredentialOption(option).build()
             val response = CredentialManager.create(activity)
                 .getCredential(context = activity, request = request)
             val credential = response.credential
             require(credential is CustomCredential &&
                 credential.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
-                "Google did not return a valid ID token"
+                "Google did not return an ID token."
             }
             val token = GoogleIdTokenCredential.createFrom(credential.data).idToken
             vm.connect(token)
+        } catch (_: GetCredentialCancellationException) {
+            signInError = "Google sign-in cancelled."
+        } catch (_: NoCredentialException) {
+            signInError = "No Google account was offered. Verify Google Play Services, a signed-in Google account, and Android OAuth package + SHA-1 registration."
         } catch (error: Exception) {
-            voiceError = "Google sign-in unavailable (" + error.javaClass.simpleName +
-                "). Check Android OAuth package name and signing SHA-1, Play Services, and requester authorization."
+            signInError = "Google sign-in failed (" + error.javaClass.simpleName +
+                "). Verify Google Cloud Android OAuth package and certificate SHA-1; check the connection and authorized requester access."
         }
     }
 
@@ -231,9 +235,9 @@ private fun ProjectAssistantApp(vm: MainViewModel = viewModel()) {
                     Spacer(Modifier.height(5.dp))
                     Text(status, style = MaterialTheme.typography.bodySmall,
                         color = Color.DarkGray)
-                    if (voiceError.isNotBlank()) {
+                    if (signInError.isNotBlank()) {
                         Spacer(Modifier.height(5.dp))
-                        Text(voiceError, color = MaterialTheme.colorScheme.error,
+                        Text(signInError, color = MaterialTheme.colorScheme.error,
                             style = MaterialTheme.typography.bodySmall)
                     }
                     if (signedIn) {
