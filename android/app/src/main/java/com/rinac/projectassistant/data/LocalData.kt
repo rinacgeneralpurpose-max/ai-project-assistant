@@ -52,6 +52,9 @@ interface ProjectDao {
     @Query("SELECT * FROM projects ORDER BY client COLLATE NOCASE, name COLLATE NOCASE")
     fun watchProjects(): Flow<List<ProjectRow>>
 
+    @Query("SELECT * FROM tasks ORDER BY projectId, stage, title")
+    fun watchAllTasks(): Flow<List<TaskRow>>
+
     @Query("SELECT * FROM tasks WHERE status = 'pending' ORDER BY dueDate, title")
     fun watchPendingTasks(): Flow<List<TaskRow>>
 
