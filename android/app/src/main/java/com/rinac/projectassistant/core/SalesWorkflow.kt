@@ -80,8 +80,14 @@ object SalesWorkflow {
             val matched = buildSet {
                 if (po) add(OPPORTUNITY to 9)
                 if (advance) add(OPPORTUNITY to 10)
-                if (positiveFor("order confirmed", "order received", "order booked",
-                        "ऑर्डर कन्फर्म", "ऑर्डर मिल गया")) add(OPPORTUNITY to 7)
+                val confirmed = positiveFor("order confirmed", "order booked",
+                    "sales order received", "ऑर्डर कन्फर्म", "ऑर्डर मिल गया") ||
+                    clauses.any { clause ->
+                        clause.contains("order received") &&
+                            !clause.contains("purchase order received") &&
+                            isAffirmative(clause)
+                    }
+                if (confirmed) add(OPPORTUNITY to 7)
             }
             val orderConfirmed = matched.contains(OPPORTUNITY to 7) ||
                 completedTasks.contains(OPPORTUNITY to 7)
