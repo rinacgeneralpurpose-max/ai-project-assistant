@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.rinac.projectassistant.core.KnownProject
 import com.rinac.projectassistant.core.NaturalUpdateParser
+import com.rinac.projectassistant.core.SalesWorkflow
 import com.rinac.projectassistant.data.ProjectRow
 import com.rinac.projectassistant.data.TaskRow
 import java.util.Locale
@@ -60,8 +61,6 @@ private fun ProjectAssistantApp(vm: MainViewModel = viewModel()) {
     val status by vm.status.collectAsState()
     val context = LocalContext.current
     var showUpdate by rememberSaveable { mutableStateOf(false) }
-    var showProject by rememberSaveable { mutableStateOf(false) }
-    var taskForProject by rememberSaveable { mutableStateOf<String?>(null) }
     var transcript by rememberSaveable { mutableStateOf("") }
     var language by rememberSaveable { mutableStateOf("hi-IN") }
     var voiceError by rememberSaveable { mutableStateOf("") }
@@ -196,9 +195,7 @@ private fun ProjectAssistantApp(vm: MainViewModel = viewModel()) {
                         }
                     }
                     items(projects, key = { it.id }) { project ->
-                        ProjectCard(project, tasks.filter { it.projectId == project.id },
-                            onComplete = vm::completeTask,
-                            onAddTask = { taskForProject = project.id })
+                        ProjectCard(project, allTasks.filter { it.projectId == project.id })
                     }
                     item {
                         Text("Phone storage · " + updates.size + " local updates",
@@ -219,7 +216,7 @@ private fun ProjectAssistantApp(vm: MainViewModel = viewModel()) {
                 transcript = transcript,
                 onTranscript = { transcript = it },
                 projects = projects,
-                tasks = tasks,
+                tasks = allTasks,
                 language = language,
                 onLanguage = { language = it },
                 onVoice = ::launchVoice,
@@ -231,83 +228,86 @@ private fun ProjectAssistantApp(vm: MainViewModel = viewModel()) {
                 }
             )
         }
-        if (showProject) {
-            LocalProjectDialog(onDismiss = { showProject = false },
-                onAdd = { name ->
-                    vm.addProject(name)
-                    showProject = false
-                })
-        }
-        val target = taskForProject
-        if (target != null) {
-            AddTaskDialog(onDismiss = { taskForProject = null }, onAdd = { title, stage ->
-                vm.addTask(target, title, stage)
-                taskForProject = null
-            })
-        }
     }
 }
 
 @Composable
-private fun ProjectCard(
-    project: ProjectRow, tasks: List<TaskRow>,
-    onComplete: (String) -> Unit,
-    onAddTask: () -> Unit
-) {
+private fun ProjectCard(project: ProjectRow, tasks: List<TaskRow>) {
     var expanded by rememberSaveable(project.id) { mutableStateOf(false) }
+    val pendingCount = tasks.count { it.status == "pending" }
+    val orderedStages = listOf(SalesWorkflow.LEAD, SalesWorkflow.OPPORTUNITY, SalesWorkflow.PROJECT)
+    val terminal = project.stage in listOf(SalesWorkflow.GENERAL, SalesWorkflow.LOST,
+        SalesWorkflow.HANDOVER)
     Card(shape = RoundedCornerShape(14.dp)) {
         Column(Modifier.fillMaxWidth().padding(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth().clickable { expanded = !expanded }) {
-                Icon(
-                    if (expanded) Icons.Default.KeyboardArrowDown else
-                        Icons.AutoMirrored.Filled.KeyboardArrowRight, null,
-                    tint = Forest
-                )
+                Icon(if (expanded) Icons.Default.KeyboardArrowDown else
+                    Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = Forest)
                 Spacer(Modifier.width(6.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(project.client.ifBlank { project.name.ifBlank { "Project " + project.id } },
+                    Text(project.client.ifBlank { project.name },
                         fontWeight = FontWeight.SemiBold)
-                    Text("Current stage: " + project.stage.ifBlank { "Not set" },
-                        style = MaterialTheme.typography.bodySmall)
-                    Text(tasks.size.toString() + " pending tasks",
+                    Text("Current stage: " + project.stage.ifBlank { SalesWorkflow.LEAD },
                         style = MaterialTheme.typography.bodySmall)
                 }
-                if (!expanded) Text(tasks.size.toString(), color = Forest)
+                Text(if (terminal) "Closed" else "$pendingCount pending",
+                    color = Forest, style = MaterialTheme.typography.labelLarge)
             }
             if (expanded) {
                 HorizontalDivider(Modifier.padding(vertical = 8.dp))
-                val groups = tasks.groupBy { it.stage.ifBlank { "Unassigned" } }
-                groups.forEach { (stage, items) ->
-                    var stageExpanded by rememberSaveable(project.id, stage) { mutableStateOf(false) }
-                    Row(modifier = Modifier.fillMaxWidth().clickable { stageExpanded = !stageExpanded }
-                        .padding(vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+                orderedStages.forEach { stage ->
+                    val stageTasks = tasks.filter { it.stage == stage }
+                    var stageExpanded by rememberSaveable(project.id, stage) {
+                        mutableStateOf(stage == project.stage)
+                    }
+                    val active = stageTasks.count { it.status == "pending" }
+                    val done = stageTasks.count { it.status == "complete" || it.status == "not_applicable" }
+                    Row(
+                        modifier = Modifier.fillMaxWidth()
+                            .clickable { stageExpanded = !stageExpanded }
+                            .padding(vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         Icon(if (stageExpanded) Icons.Default.KeyboardArrowDown else
                             Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = Forest)
                         Spacer(Modifier.width(6.dp))
-                        Text(stage.ifBlank { "Unassigned" }, style = MaterialTheme.typography.labelLarge,
-                            color = Forest, modifier = Modifier.weight(1f))
-                        Text(items.size.toString() + " pending")
+                        Text(stage, modifier = Modifier.weight(1f),
+                            fontWeight = FontWeight.SemiBold)
+                        Text("$active pending · $done done",
+                            style = MaterialTheme.typography.labelSmall)
                     }
-                    if (stageExpanded) items.forEach { task ->
-                        Row(verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.fillMaxWidth().padding(start = 8.dp)) {
-                            Checkbox(checked = false, onCheckedChange = { onComplete(task.id) })
+                    if (stageExpanded) stageTasks.sortedBy { task ->
+                        SalesWorkflow.templates.indexOfFirst {
+                            it.stage == task.stage && it.title == task.title
+                        }.let { if (it < 0) 999 else it }
+                    }.forEach { task ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(start = 25.dp, top = 6.dp, bottom = 6.dp),
+                            verticalAlignment = Alignment.Top
+                        ) {
+                            Text(when (task.status) {
+                                "complete" -> "✓"
+                                "locked" -> "–"
+                                "not_applicable" -> "—"
+                                "closed" -> "×"
+                                else -> "○"
+                            }, color = Forest)
+                            Spacer(Modifier.width(7.dp))
                             Column(Modifier.weight(1f)) {
-                                Text(task.title, maxLines = 3,
-                                    overflow = TextOverflow.Ellipsis)
-                                if (!task.dueDate.isNullOrBlank()) {
-                                    Text("Due " + task.dueDate,
-                                        style = MaterialTheme.typography.bodySmall)
-                                }
+                                Text(task.title, style = MaterialTheme.typography.bodyMedium)
+                                Text(when (task.status) {
+                                    "locked" -> "Locked until previous stage is cleared"
+                                    "not_applicable" -> "Not applicable"
+                                    "closed" -> "Closed"
+                                    else -> task.status.replaceFirstChar { it.uppercase() }
+                                }, style = MaterialTheme.typography.labelSmall,
+                                    color = Color.DarkGray)
+                                if (!task.dueDate.isNullOrBlank()) Text("Due " + task.dueDate,
+                                    style = MaterialTheme.typography.labelSmall)
                             }
                         }
                     }
-                }
-                TextButton(onClick = onAddTask) {
-                    Icon(Icons.Default.Add, null)
-                    Spacer(Modifier.width(5.dp))
-                    Text("Add task")
                 }
             }
         }
@@ -458,36 +458,3 @@ private fun UpdateDialog(
     )
 }
 
-@Composable
-private fun LocalProjectDialog(onDismiss: () -> Unit, onAdd: (String) -> Unit) {
-    var name by rememberSaveable { mutableStateOf("") }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Create local project") },
-        text = { OutlinedTextField(name, { name = it },
-            label = { Text("Project name") },
-            supportingText = { Text("Internal project ID is generated automatically.") }) },
-        confirmButton = { Button(enabled = name.isNotBlank(), onClick = {
-            onAdd(name.trim())
-        }) { Text("Create") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
-    )
-}
-
-@Composable
-private fun AddTaskDialog(onDismiss: () -> Unit,
-                          onAdd: (String, String) -> Unit) {
-    var title by rememberSaveable { mutableStateOf("") }
-    var stage by rememberSaveable { mutableStateOf("") }
-    AlertDialog(onDismissRequest = onDismiss,
-        title = { Text("New task") },
-        text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedTextField(title, { title = it }, label = { Text("Task") })
-            OutlinedTextField(stage, { stage = it },
-                label = { Text("Stage (optional)") })
-        } },
-        confirmButton = { Button(enabled = title.isNotBlank(),
-            onClick = { onAdd(title.trim(), stage.trim()) }) { Text("Add") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
-    )
-}
