@@ -4,6 +4,8 @@ import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.os.Bundle
+import androidx.activity.result.contract.ActivityResultContracts.CreateDocument
+import com.rinac.projectassistant.data.ProjectExcelExporter
 import android.speech.RecognizerIntent
 import android.speech.tts.TextToSpeech
 import androidx.activity.ComponentActivity
@@ -53,6 +55,7 @@ private val Light = Color(0xFFF6F8F7)
 private fun ProjectAssistantApp(vm: MainViewModel = viewModel()) {
     val projects by vm.projects.collectAsState()
     val tasks by vm.pendingTasks.collectAsState()
+    val allTasks by vm.allTasks.collectAsState()
     val updates by vm.updates.collectAsState()
     val status by vm.status.collectAsState()
     val context = LocalContext.current
@@ -62,6 +65,20 @@ private fun ProjectAssistantApp(vm: MainViewModel = viewModel()) {
     var transcript by rememberSaveable { mutableStateOf("") }
     var language by rememberSaveable { mutableStateOf("hi-IN") }
     var voiceError by rememberSaveable { mutableStateOf("") }
+
+    val exportLauncher = rememberLauncherForActivityResult(
+        CreateDocument("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+    ) { uri ->
+        if (uri != null) {
+            try {
+                context.contentResolver.openOutputStream(uri)?.use { out ->
+                    ProjectExcelExporter.export(out, projects, allTasks, updates)
+                }
+            } catch (_: Exception) {
+                // Android's document provider reports file failures outside app storage.
+            }
+        }
+    }
 
     var tts by remember { mutableStateOf<TextToSpeech?>(null) }
     DisposableEffect(context) {
@@ -149,14 +166,14 @@ private fun ProjectAssistantApp(vm: MainViewModel = viewModel()) {
                     ) {
                         Icon(Icons.Default.Mic, null)
                         Spacer(Modifier.width(10.dp))
-                        Text("New Update", style = MaterialTheme.typography.titleMedium)
+                        Text("Add / Update Project", style = MaterialTheme.typography.titleMedium)
                     }
                 }
                 item {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("Projects & tasks", style = MaterialTheme.typography.titleMedium,
                             modifier = Modifier.weight(1f))
-                        TextButton(onClick = { showProject = true }) { Text("+ Project") }
+                        TextButton(onClick = { exportLauncher.launch("Rinac-Projects.xlsx") }) { Text("Export Excel") }
                     }
                 }
                 if (projects.isEmpty()) {
@@ -166,7 +183,7 @@ private fun ProjectAssistantApp(vm: MainViewModel = viewModel()) {
                                 Text("No projects saved on this phone",
                                     fontWeight = FontWeight.SemiBold)
                                 Spacer(Modifier.height(6.dp))
-                                Text("Add a project to start. All data stays on this phone.")
+                                Text("Use Add / Update to describe your first project. The app creates its ID automatically.")
                             }
                         }
                     }
@@ -201,16 +218,16 @@ private fun ProjectAssistantApp(vm: MainViewModel = viewModel()) {
                 onVoice = ::launchVoice,
                 voiceError = voiceError,
                 onDismiss = { showUpdate = false },
-                onSave = { projectId, completedTaskId ->
-                    vm.saveUpdate(transcript, projectId, completedTaskId)
+                onSave = { projectId, newProjectName, completedTaskId ->
+                    vm.saveUpdate(transcript, projectId, newProjectName, completedTaskId)
                     showUpdate = false
                 }
             )
         }
         if (showProject) {
             LocalProjectDialog(onDismiss = { showProject = false },
-                onAdd = { id, client, name ->
-                    vm.addProject(id, client, name)
+                onAdd = { name ->
+                    vm.addProject(name)
                     showProject = false
                 })
         }
@@ -244,18 +261,28 @@ private fun ProjectCard(
                 Column(Modifier.weight(1f)) {
                     Text(project.client.ifBlank { project.name.ifBlank { "Project " + project.id } },
                         fontWeight = FontWeight.SemiBold)
-                    Text("ID " + project.id + " · " + tasks.size + " pending",
+                    Text("Current stage: " + project.stage.ifBlank { "Not set" },
+                        style = MaterialTheme.typography.bodySmall)
+                    Text(tasks.size.toString() + " pending tasks",
                         style = MaterialTheme.typography.bodySmall)
                 }
                 if (!expanded) Text(tasks.size.toString(), color = Forest)
             }
             if (expanded) {
                 HorizontalDivider(Modifier.padding(vertical = 8.dp))
-                val groups = tasks.groupBy { it.stage.ifBlank { "Tasks" } }
+                val groups = tasks.groupBy { it.stage.ifBlank { "Unassigned" } }
                 groups.forEach { (stage, items) ->
-                    Text(stage, style = MaterialTheme.typography.labelLarge, color = Forest,
-                        modifier = Modifier.padding(vertical = 6.dp))
-                    items.forEach { task ->
+                    var stageExpanded by rememberSaveable(project.id, stage) { mutableStateOf(false) }
+                    Row(modifier = Modifier.fillMaxWidth().clickable { stageExpanded = !stageExpanded }
+                        .padding(vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(if (stageExpanded) Icons.Default.KeyboardArrowDown else
+                            Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = Forest)
+                        Spacer(Modifier.width(6.dp))
+                        Text(stage.ifBlank { "Unassigned" }, style = MaterialTheme.typography.labelLarge,
+                            color = Forest, modifier = Modifier.weight(1f))
+                        Text(items.size.toString() + " pending")
+                    }
+                    if (stageExpanded) items.forEach { task ->
                         Row(verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier.fillMaxWidth().padding(start = 8.dp)) {
                             Checkbox(checked = false, onCheckedChange = { onComplete(task.id) })
@@ -291,7 +318,7 @@ private fun UpdateDialog(
     onVoice: () -> Unit,
     voiceError: String,
     onDismiss: () -> Unit,
-    onSave: (String, String?) -> Unit
+    onSave: (String?, String?, String?) -> Unit
 ) {
     val interpretation = remember(transcript, projects) {
         NaturalUpdateParser.parse(transcript,
@@ -299,9 +326,20 @@ private fun UpdateDialog(
     }
     var projectId by rememberSaveable { mutableStateOf("") }
     val inferred = interpretation.projectId?.takeIf { id -> projects.any { it.id == id } }
+        ?: projects.filter { p ->
+            listOf(p.client, p.name).any { it.isNotBlank() &&
+                transcript.contains(it, ignoreCase = true) }
+        }.singleOrNull()?.id
     val chosen = projectId.takeIf { id -> projects.any { it.id == id } } ?: inferred
     val project = projects.firstOrNull { it.id == chosen }
     var chooseProject by remember { mutableStateOf(false) }
+    val projectSuggestion = remember(transcript) {
+        val normalized = transcript.trim().replace(Regex("(?i)^(update|project|प्रोजेक्ट|अपडेट)\\s*[:：-]?\\s*"), "")
+        normalized.split(Regex("(?i)\\s+(?:में|मे|का|की|के|mein|me|ke|ki|ka|में\\s+आज)\\s*")).firstOrNull()
+            ?.trim()?.take(100).orEmpty()
+    }
+    var proposedName by rememberSaveable { mutableStateOf("") }
+    var suggestNew by rememberSaveable { mutableStateOf(false) }
     var chosenTaskId by rememberSaveable { mutableStateOf("") }
     var choosingTask by remember { mutableStateOf(false) }
     val projectTasks = tasks.filter { it.projectId == chosen }
@@ -335,8 +373,7 @@ private fun UpdateDialog(
                 Text("Review interpretation", fontWeight = FontWeight.Bold)
                 OutlinedButton(onClick = { chooseProject = true },
                     modifier = Modifier.fillMaxWidth()) {
-                    Text(if (project == null) "Select project" else
-                        project.client + " · " + project.id)
+                    Text(if (project == null) "Choose existing project" else project.client)
                 }
                 DropdownMenu(expanded = chooseProject, onDismissRequest = { chooseProject = false }) {
                     projects.forEach { item ->
@@ -348,13 +385,28 @@ private fun UpdateDialog(
                         })
                     }
                 }
+                if (project == null && transcript.isNotBlank()) {
+                    Text("Project not found. Create a new local project?",
+                        color = Forest)
+                    OutlinedTextField(
+                        value = if (proposedName.isNotBlank()) proposedName else projectSuggestion,
+                        onValueChange = { proposedName = it; suggestNew = true },
+                        label = { Text("Detected project name — edit if needed") },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checked = suggestNew, onCheckedChange = { suggestNew = it })
+                        Text("Create new project with automatic ID")
+                    }
+                }
                 if (interpretation.dueDate != null) {
                     Text("Due date: " + interpretation.dueDate)
                 }
                 if (interpretation.nextAction != null) {
                     Text("Next action: " + interpretation.nextAction)
                 }
-                if (interpretation.warnings.isNotEmpty()) {
+                if (interpretation.warnings.isNotEmpty() && project == null &&
+                    !suggestNew) {
                     Text(interpretation.warnings.joinToString("; "),
                         color = MaterialTheme.colorScheme.error,
                         style = MaterialTheme.typography.bodySmall)
@@ -385,9 +437,14 @@ private fun UpdateDialog(
         },
         confirmButton = {
             Button(
-                enabled = transcript.isNotBlank() && project != null &&
+                enabled = transcript.isNotBlank() &&
+                    (project != null || (suggestNew &&
+                        (proposedName.ifBlank { projectSuggestion }).isNotBlank())) &&
                     (!interpretation.taskCompletion || completedTaskId != null),
-                onClick = { if (chosen != null) onSave(chosen, completedTaskId) }
+                onClick = {
+                    onSave(chosen, if (chosen == null)
+                        proposedName.ifBlank { projectSuggestion } else null, completedTaskId)
+                }
             ) { Text("Save on phone") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
@@ -395,24 +452,17 @@ private fun UpdateDialog(
 }
 
 @Composable
-private fun LocalProjectDialog(onDismiss: () -> Unit,
-                               onAdd: (String, String, String) -> Unit) {
-    var id by rememberSaveable { mutableStateOf("") }
-    var client by rememberSaveable { mutableStateOf("") }
+private fun LocalProjectDialog(onDismiss: () -> Unit, onAdd: (String) -> Unit) {
     var name by rememberSaveable { mutableStateOf("") }
-    AlertDialog(onDismissRequest = onDismiss,
-        title = { Text("Add project on phone") },
-        text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedTextField(id, { id = it }, label = { Text("Exact Project ID") })
-            OutlinedTextField(client, { client = it }, label = { Text("Client name") })
-            OutlinedTextField(name, { name = it }, label = { Text("Project name") })
-            Text("Project data is stored only on this device.",
-                style = MaterialTheme.typography.bodySmall)
-        } },
-        confirmButton = { Button(enabled = id.isNotBlank() && client.isNotBlank(),
-            onClick = { onAdd(id.trim(), client.trim(), name.trim()) }) {
-            Text("Save locally")
-        } },
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Create local project") },
+        text = { OutlinedTextField(name, { name = it },
+            label = { Text("Project name") },
+            supportingText = { Text("Internal project ID is generated automatically.") }) },
+        confirmButton = { Button(enabled = name.isNotBlank(), onClick = {
+            onAdd(name.trim())
+        }) { Text("Create") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
     )
 }
