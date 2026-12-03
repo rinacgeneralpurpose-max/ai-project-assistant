@@ -3,7 +3,6 @@ package com.rinac.projectassistant.data
 import android.content.Context
 import androidx.room.withTransaction
 import com.rinac.projectassistant.core.ParsedUpdate
-import com.rinac.projectassistant.sync.SyncCoordinator
 import kotlinx.coroutines.flow.Flow
 import java.util.UUID
 
@@ -14,6 +13,17 @@ class ProjectRepository(private val context: Context) {
     val pendingTasks: Flow<List<TaskRow>> = dao.watchPendingTasks()
     val updates: Flow<List<UpdateRow>> = dao.watchUpdates()
     val waiting: Flow<Int> = dao.watchWaitingCount()
+
+    /** Generated identifiers are internal, never user-entered. */
+    suspend fun createProject(displayName: String): String {
+        val name = displayName.trim()
+        require(name.isNotBlank() && name.length <= 200) { "Enter a project name" }
+        val existing = dao.findByName(name)
+        if (existing != null) return existing.id
+        val id = UUID.randomUUID().toString()
+        dao.putProject(ProjectRow(id, name, name))
+        return id
+    }
 
     suspend fun addLocalProject(id: String, client: String, name: String) {
         require(id.isNotBlank() && id.length <= 100)
@@ -68,6 +78,6 @@ class ProjectRepository(private val context: Context) {
             }
             if (queueForReview) dao.putOutbox(OutboxRow(UUID.randomUUID().toString(), uuid))
         }
-        if (queueForReview) SyncCoordinator.request(context)
+        // No network synchronization in the local-only application.
     }
 }
