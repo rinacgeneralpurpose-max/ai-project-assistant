@@ -73,4 +73,19 @@ class SalesWorkflowTest {
             SalesWorkflow.OPPORTUNITY, emptySet())
         assertFalse(result.complete.contains(SalesWorkflow.OPPORTUNITY to 4))
     }
+
+    @Test fun poAndAdvanceAloneDoNotMeanOrderWasConfirmed() {
+        val result = SalesWorkflow.interpret(
+            "purchase order received, advance payment received",
+            SalesWorkflow.OPPORTUNITY, emptySet())
+        assertNull(result.nextStage)
+        assertFalse(result.complete.contains(SalesWorkflow.OPPORTUNITY to 7))
+    }
+
+    @Test fun completionAndPendingInSeparateClausesDoNotConflict() {
+        val result = SalesWorkflow.interpret("offer submitted, site visit pending",
+            SalesWorkflow.OPPORTUNITY, emptySet())
+        assertTrue(result.complete.contains(SalesWorkflow.OPPORTUNITY to 4))
+        assertFalse(result.complete.contains(SalesWorkflow.OPPORTUNITY to 1))
+    }
 }
