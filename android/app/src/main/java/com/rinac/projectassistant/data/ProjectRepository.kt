@@ -11,6 +11,7 @@ class ProjectRepository(private val context: Context) {
     private val dao = db.dao()
     val projects: Flow<List<ProjectRow>> = dao.watchProjects()
     val pendingTasks: Flow<List<TaskRow>> = dao.watchPendingTasks()
+    val allTasks: Flow<List<TaskRow>> = dao.watchAllTasks()
     val updates: Flow<List<UpdateRow>> = dao.watchUpdates()
     val waiting: Flow<Int> = dao.watchWaitingCount()
 
