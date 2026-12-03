@@ -38,7 +38,7 @@ object SalesWorkflow {
     )
     private val completed = listOf("received", "done", "completed", "finished",
         "submitted", "sent", "approved", "responded", "visited", "confirmed",
-        "finalized", "generated", "collected", "shared",
+        "finalized", "generated", "collected", "shared", "defined", "set",
         "हो गया", "मिल गया", "कर दिया", "भेज दिया", "किया",
         "मिल गई", "हो गई", "आ गया", "आ गई", "प्राप्त")
     private fun hasAny(text: String, vararg terms: String): Boolean =
