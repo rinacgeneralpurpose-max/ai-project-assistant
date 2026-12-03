@@ -27,8 +27,12 @@ class ProjectRepository(context: Context) {
         SalesWorkflow.templates.forEach { item ->
             val id = taskKey(projectId, item.stage, item.index)
             if (id !in existing) {
-                val status = if (item.stage == SalesWorkflow.LEAD && currentStage == SalesWorkflow.LEAD)
-                    "pending" else "locked"
+                val status = when {
+                    currentStage in listOf(SalesWorkflow.GENERAL, SalesWorkflow.LOST,
+                        SalesWorkflow.HANDOVER) -> "closed"
+                    item.stage == currentStage -> "pending"
+                    else -> "locked"
+                }
                 dao.putTask(TaskRow(id, projectId, item.title, item.stage, status = status))
             }
         }
