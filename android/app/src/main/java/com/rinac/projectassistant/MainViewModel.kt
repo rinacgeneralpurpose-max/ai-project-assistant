@@ -15,6 +15,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val repository = ProjectRepository(application)
     val projects = repository.projects.stateIn(
         viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val allTasks = repository.allTasks.stateIn(
+        viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val pendingTasks = repository.pendingTasks.stateIn(
         viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val updates = repository.updates.stateIn(
@@ -22,10 +24,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _status = MutableStateFlow("Offline mode · Data stays on this phone")
     val status: StateFlow<String> = _status.asStateFlow()
 
-    fun addProject(id: String, client: String, name: String) {
+    fun addProject(displayName: String) {
         viewModelScope.launch {
             try {
-                repository.addLocalProject(id, client, name)
+                repository.createProject(displayName)
                 _status.value = "Project saved locally"
             } catch (error: Exception) {
                 _status.value = error.message ?: "Unable to save project"
@@ -51,14 +53,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun saveUpdate(text: String, projectId: String,
-                   completedTaskId: String? = null) {
+    fun saveUpdate(text: String, projectId: String?,
+                   newProjectName: String? = null, completedTaskId: String? = null) {
         viewModelScope.launch {
             try {
                 val parsed = NaturalUpdateParser.parse(text, projects.value.map {
                     com.rinac.projectassistant.core.KnownProject(it.id, it.client, it.name)
                 })
-                repository.saveUpdate(parsed, projectId, false, completedTaskId)
+                val resolvedId = projectId ?: repository.createProject(
+                    requireNotNull(newProjectName) { "Project name is required" }
+                )
+                repository.saveUpdate(parsed, resolvedId, false, completedTaskId)
                 _status.value = "Saved on phone only"
             } catch (error: Exception) {
                 _status.value = error.message ?: "Unable to save update"
