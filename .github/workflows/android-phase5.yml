@@ -1,0 +1,41 @@
+name: Phase 5 Android build and unit tests
+on:
+  pull_request:
+    paths:
+      - 'android/**'
+      - '.github/workflows/android-phase5.yml'
+concurrency:
+  group: phase5-android-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      # Hosted Ubuntu runners already include the Android SDK manager.
+      # The legacy setup-android action fails on 2026 runners seeking removed 'tools'.
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Install Android platform
+        run: |
+          SDKMANAGER="$(find "${ANDROID_HOME:-/usr/local/lib/android/sdk}/cmdline-tools" -maxdepth 3 -type f -name sdkmanager | head -n 1)"
+          test -n "$SDKMANAGER"
+          "$SDKMANAGER" "platforms;android-35" "build-tools;35.0.0"
+      - name: Compile Android app and run local parser tests
+        working-directory: android
+        run: gradle :app:assembleDebug :app:testDebugUnitTest --no-daemon --stacktrace
+      - name: Publish debug-signed APK for test installation
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: phase5-debug-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 7
