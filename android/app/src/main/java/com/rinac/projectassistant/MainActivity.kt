@@ -63,6 +63,7 @@ private fun ProjectAssistantApp(vm: MainViewModel = viewModel()) {
     var showUpdate by rememberSaveable { mutableStateOf(false) }
     var transcript by rememberSaveable { mutableStateOf("") }
     var language by rememberSaveable { mutableStateOf("hi-IN") }
+    var voiceInProgress by rememberSaveable { mutableStateOf(false) }
     var voiceError by rememberSaveable { mutableStateOf("") }
 
     val exportLauncher = rememberLauncherForActivityResult(
@@ -104,31 +105,49 @@ private fun ProjectAssistantApp(vm: MainViewModel = viewModel()) {
     val voiceLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
+        voiceInProgress = false
         if (result.resultCode == Activity.RESULT_OK) {
-            val spoken = result.data?.getStringArrayListExtra(
-                RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.trim()
-            if (!spoken.isNullOrBlank()) {
-                transcript = spoken
+            val candidates = result.data?.getStringArrayListExtra(
+                RecognizerIntent.EXTRA_RESULTS).orEmpty()
+            val recognized = candidates.firstOrNull { it.isNotBlank() }?.trim()
+            if (!recognized.isNullOrBlank()) {
+                transcript = recognized
                 voiceError = ""
-                tts?.speak("मैंने आपका अपडेट सुना है। कृपया जाँचें।",
-                    TextToSpeech.QUEUE_FLUSH, null, "review")
-            } else voiceError = "No speech recognized. Type your update or try English."
+                // Review opens only AFTER speech recognition finishes successfully.
+                showUpdate = true
+            } else {
+                voiceError = "Nothing was recognized. Try the microphone again."
+            }
         } else {
-            voiceError = "Voice input was cancelled or unavailable. You can type the update."
+            // Cancellation must never create a blank update popup.
+            voiceError = "Voice input was cancelled or unavailable. Tap Add / Update to retry."
         }
     }
     fun launchVoice() {
+        if (voiceInProgress) return
+        voiceError = ""
+        transcript = ""
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,
                 RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, language)
-            putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, false)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, language)
+            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
+            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
+            putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
             putExtra(RecognizerIntent.EXTRA_PROMPT,
-                if (language == "hi-IN") "प्रोजेक्ट अपडेट बोलिए" else "Speak project update")
+                "Describe the project, customer, progress and pending tasks")
+            if (android.os.Build.VERSION.SDK_INT >= 34) {
+                putExtra(RecognizerIntent.EXTRA_ENABLE_LANGUAGE_DETECTION, true)
+                putExtra(RecognizerIntent.EXTRA_ENABLE_LANGUAGE_SWITCH, true)
+            }
         }
-        try { voiceLauncher.launch(intent) }
-        catch (error: Exception) {
-            voiceError = "Google speech recognition unavailable. Type the update or try another language."
+        try {
+            voiceInProgress = true
+            voiceLauncher.launch(intent)
+        } catch (_: Exception) {
+            voiceInProgress = false
+            voiceError = "Speech recognition is unavailable on this device."
         }
     }
     MaterialTheme(colorScheme = lightColorScheme(
@@ -154,17 +173,14 @@ private fun ProjectAssistantApp(vm: MainViewModel = viewModel()) {
                         Text("Offline", style = MaterialTheme.typography.labelMedium)
                     }
                     Button(
-                        onClick = {
-                            transcript = ""
-                            voiceError = ""
-                            showUpdate = true
-                        },
+                        onClick = { launchVoice() },
                         modifier = Modifier.fillMaxWidth().height(56.dp),
                         shape = RoundedCornerShape(16.dp)
                     ) {
                         Icon(Icons.Default.Mic, null)
                         Spacer(Modifier.width(10.dp))
-                        Text("Add / Update Project", style = MaterialTheme.typography.titleMedium)
+                        Text(if (voiceInProgress) "Listening…" else "Add / Update Project",
+                            style = MaterialTheme.typography.titleMedium)
                     }
                 }
                 // Remaining height is a scrollable, in-place expandable project list.
