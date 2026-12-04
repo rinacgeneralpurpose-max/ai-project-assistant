@@ -38,6 +38,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.rinac.projectassistant.core.KnownProject
 import com.rinac.projectassistant.core.NaturalUpdateParser
 import com.rinac.projectassistant.core.SalesWorkflow
+import com.rinac.projectassistant.core.EnglishTranscriptConverter
 import com.rinac.projectassistant.data.ProjectRow
 import com.rinac.projectassistant.data.TaskRow
 import java.util.Locale
@@ -64,6 +65,7 @@ private fun ProjectAssistantApp(vm: MainViewModel = viewModel()) {
     var transcript by rememberSaveable { mutableStateOf("") }
     var language by rememberSaveable { mutableStateOf("hi-IN") }
     var voiceInProgress by rememberSaveable { mutableStateOf(false) }
+    var translating by rememberSaveable { mutableStateOf(false) }
     var voiceError by rememberSaveable { mutableStateOf("") }
 
     val exportLauncher = rememberLauncherForActivityResult(
@@ -111,10 +113,17 @@ private fun ProjectAssistantApp(vm: MainViewModel = viewModel()) {
                 RecognizerIntent.EXTRA_RESULTS).orEmpty()
             val recognized = candidates.firstOrNull { it.isNotBlank() }?.trim()
             if (!recognized.isNullOrBlank()) {
-                transcript = recognized
-                voiceError = ""
-                // Review opens only AFTER speech recognition finishes successfully.
-                showUpdate = true
+                translating = true
+                EnglishTranscriptConverter.convert(recognized) { english, error ->
+                    translating = false
+                    // Never claim untranslated text is an English transcription.
+                    transcript = english ?: recognized
+                    voiceError = if (english == null)
+                        "English translation unavailable. Original recognized speech shown for correction. " +
+                            (error ?: "") else ""
+                    // Review opens after recognition AND translation, not before speaking.
+                    showUpdate = true
+                }
             } else {
                 voiceError = "Nothing was recognized. Try the microphone again."
             }
@@ -140,6 +149,8 @@ private fun ProjectAssistantApp(vm: MainViewModel = viewModel()) {
             if (android.os.Build.VERSION.SDK_INT >= 34) {
                 putExtra(RecognizerIntent.EXTRA_ENABLE_LANGUAGE_DETECTION, true)
                 putExtra(RecognizerIntent.EXTRA_ENABLE_LANGUAGE_SWITCH, true)
+                putStringArrayListExtra(RecognizerIntent.EXTRA_LANGUAGE_SWITCH_ALLOWED_LANGUAGES,
+                    arrayListOf("hi-IN", "en-IN"))
             }
         }
         try {
@@ -174,12 +185,13 @@ private fun ProjectAssistantApp(vm: MainViewModel = viewModel()) {
                     }
                     Button(
                         onClick = { launchVoice() },
+                        enabled = !voiceInProgress && !translating,
                         modifier = Modifier.fillMaxWidth().height(56.dp),
                         shape = RoundedCornerShape(16.dp)
                     ) {
                         Icon(Icons.Default.Mic, null)
                         Spacer(Modifier.width(10.dp))
-                        Text(if (voiceInProgress) "Listening…" else "Add / Update Project",
+                        Text(if (translating) "Translating to English…" else if (voiceInProgress) "Listening…" else "Add / Update Project",
                             style = MaterialTheme.typography.titleMedium)
                     }
                 }
@@ -389,7 +401,7 @@ private fun UpdateDialog(
                     IconButton(onClick = onVoice) { Icon(Icons.Default.Mic, "Dictate update") }
                 }
                 OutlinedTextField(value = transcript, onValueChange = onTranscript,
-                    label = { Text("What changed?") },
+                    label = { Text("English transcript / project update") },
                     placeholder = { Text("Project 1 की मीटिंग 20 दिसंबर 2026 कर दो") },
                     minLines = 3, modifier = Modifier.fillMaxWidth())
                 if (voiceError.isNotBlank()) Text(voiceError,
