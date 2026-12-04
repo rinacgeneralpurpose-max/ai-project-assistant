@@ -146,9 +146,16 @@ private fun ProjectAssistantApp(vm: MainViewModel = viewModel()) {
             putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
             putExtra(RecognizerIntent.EXTRA_PROMPT,
                 "Describe the project, customer, progress and pending tasks")
+            if (android.os.Build.VERSION.SDK_INT >= 33) {
+                val glossary = arrayListOf("ORIS", "JTS", "PSS", "BOQ", "PO",
+                    "purchase order", "advance payment", "site visit", "Sun Pharma")
+                glossary.addAll(projects.map { it.client }.filter { it.isNotBlank() }.take(40))
+                putStringArrayListExtra(RecognizerIntent.EXTRA_BIASING_STRINGS, glossary)
+            }
             if (android.os.Build.VERSION.SDK_INT >= 34) {
                 putExtra(RecognizerIntent.EXTRA_ENABLE_LANGUAGE_DETECTION, true)
-                putExtra(RecognizerIntent.EXTRA_ENABLE_LANGUAGE_SWITCH, true)
+                putExtra(RecognizerIntent.EXTRA_ENABLE_LANGUAGE_SWITCH,
+                    RecognizerIntent.LANGUAGE_SWITCH_BALANCED)
                 putStringArrayListExtra(RecognizerIntent.EXTRA_LANGUAGE_SWITCH_ALLOWED_LANGUAGES,
                     arrayListOf("hi-IN", "en-IN"))
             }
