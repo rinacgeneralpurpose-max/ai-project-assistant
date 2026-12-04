@@ -1,0 +1,33 @@
+package com.rinac.projectassistant.data
+
+import org.junit.Assert.*
+import org.junit.Test
+import java.io.ByteArrayOutputStream
+import java.util.zip.ZipInputStream
+
+class ProjectExcelExporterTest {
+    @Test fun workbookContainsProjectsTasksAndHistory() {
+        val project = ProjectRow("internal-uuid", "Sun Pharma", "Sun Pharma", "Quotation")
+        val task = TaskRow("task-1", project.id, "Call customer", "Quotation",
+            "2026-12-08", "pending")
+        val update = UpdateRow("update-1", project.id, "Quotation sent",
+            "2026-12-08", "Call customer")
+        val out = ByteArrayOutputStream()
+        ProjectExcelExporter.export(out, listOf(project), listOf(task), listOf(update))
+        assertTrue(out.size() > 1000)
+        val files = mutableMapOf<String, String>()
+        ZipInputStream(out.toByteArray().inputStream()).use { zip ->
+            while (true) {
+                val entry = zip.nextEntry ?: break
+                files[entry.name] = zip.readBytes().toString(Charsets.UTF_8)
+            }
+        }
+        assertTrue(files.containsKey("xl/workbook.xml"))
+        assertTrue(files.containsKey("xl/worksheets/sheet1.xml"))
+        assertTrue(files.containsKey("xl/worksheets/sheet2.xml"))
+        assertTrue(files.containsKey("xl/worksheets/sheet3.xml"))
+        assertTrue(files.getValue("xl/worksheets/sheet1.xml").contains("Sun Pharma"))
+        assertTrue(files.getValue("xl/worksheets/sheet2.xml").contains("Call customer"))
+        assertTrue(files.getValue("xl/worksheets/sheet3.xml").contains("Quotation sent"))
+    }
+}

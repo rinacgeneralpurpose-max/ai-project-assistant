@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <uses-permission android:name="android.permission.INTERNET" />
-    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Only ML Kit language-model provisioning may require the network; no project sync is implemented. -->
+    <uses-permission android:name="android.permission.INTERNET"/>
     <queries>
         <intent><action android:name="android.speech.action.RECOGNIZE_SPEECH" /></intent>
         <intent><action android:name="android.intent.action.TTS_SERVICE" /></intent>
@@ -9,7 +9,7 @@
     <application
         android:allowBackup="false"
         android:fullBackupContent="false"
-        android:label="Rinac Project Assistant"
+        android:label="Rinac Assistant 0.4.1"
         android:supportsRtl="true"
         android:theme="@android:style/Theme.Material.Light.NoActionBar"
         android:usesCleartextTraffic="false">

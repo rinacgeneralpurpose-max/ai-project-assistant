@@ -52,17 +52,29 @@ interface ProjectDao {
     @Query("SELECT * FROM projects ORDER BY client COLLATE NOCASE, name COLLATE NOCASE")
     fun watchProjects(): Flow<List<ProjectRow>>
 
+    @Query("SELECT * FROM tasks ORDER BY projectId, stage, title")
+    fun watchAllTasks(): Flow<List<TaskRow>>
+
     @Query("SELECT * FROM tasks WHERE status = 'pending' ORDER BY dueDate, title")
     fun watchPendingTasks(): Flow<List<TaskRow>>
 
     @Query("SELECT * FROM tasks WHERE projectId = :projectId ORDER BY stage, title")
     fun watchProjectTasks(projectId: String): Flow<List<TaskRow>>
 
+    @Query("SELECT * FROM tasks WHERE projectId = :projectId ORDER BY stage, title")
+    suspend fun getProjectTasks(projectId: String): List<TaskRow>
+
     @Query("SELECT * FROM updates ORDER BY createdAt DESC")
     fun watchUpdates(): Flow<List<UpdateRow>>
 
+    @Query("SELECT * FROM projects WHERE client = :name COLLATE NOCASE OR name = :name COLLATE NOCASE LIMIT 1")
+    suspend fun findByName(name: String): ProjectRow?
+
     @Query("SELECT * FROM projects WHERE id = :id LIMIT 1")
     suspend fun getProject(id: String): ProjectRow?
+
+    @Query("SELECT * FROM tasks WHERE projectId = :projectId AND title = :title COLLATE NOCASE AND status = 'pending' LIMIT 1")
+    suspend fun findPendingTask(projectId: String, title: String): TaskRow?
 
     @Query("SELECT * FROM tasks WHERE id = :id LIMIT 1")
     suspend fun getTask(id: String): TaskRow?
