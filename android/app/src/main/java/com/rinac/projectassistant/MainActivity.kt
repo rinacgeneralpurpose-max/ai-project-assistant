@@ -143,7 +143,8 @@ private fun ProjectAssistantApp(vm: MainViewModel = viewModel()) {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, language)
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
-            putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+            // Allow online speech models when the phone recognizer supports them.
+            putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, false)
             putExtra(RecognizerIntent.EXTRA_PROMPT,
                 "Describe the project, customer, progress and pending tasks")
             if (android.os.Build.VERSION.SDK_INT >= 33) {
