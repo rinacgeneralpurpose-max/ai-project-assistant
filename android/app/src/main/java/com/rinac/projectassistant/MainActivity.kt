@@ -240,6 +240,10 @@ private fun ProjectAssistantApp(vm: MainViewModel = viewModel()) {
                         if (voiceError.isNotBlank()) {
                             Text(voiceError, color = MaterialTheme.colorScheme.error,
                                 style = MaterialTheme.typography.bodySmall)
+                            TextButton(onClick = {
+                                transcript = ""
+                                showUpdate = true
+                            }) { Text("Type update instead") }
                         }
                     }
                 }
@@ -480,7 +484,8 @@ private fun UpdateDialog(
                         color = MaterialTheme.colorScheme.error,
                         style = MaterialTheme.typography.bodySmall)
                 }
-                Text("Offline mode · No account or internet connection required.", style = MaterialTheme.typography.bodySmall)
+                Text("Project records stay on this phone. Translation models may need one-time setup.",
+                    style = MaterialTheme.typography.bodySmall)
             }
         },
         confirmButton = {
