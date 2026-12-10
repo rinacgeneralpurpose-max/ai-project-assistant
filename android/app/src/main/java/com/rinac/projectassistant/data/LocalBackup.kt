@@ -50,6 +50,8 @@ object LocalBackup {
                     put("proposedAction", row.proposedAction ?: JSONObject.NULL)
                     put("proposedDue", row.proposedDue ?: JSONObject.NULL)
                     put("createdAt", row.createdAt)
+                    put("rawSpeech", row.rawSpeech)
+                    put("factsJson", row.factsJson)
                 })
             }
         })
@@ -113,7 +115,9 @@ object LocalBackup {
                 transcript = item.getString("transcript").also { require(it.length <= 4000) },
                 proposedDue = item.optString("proposedDue").takeUnless { it == "null" || it.isBlank() },
                 proposedAction = item.optString("proposedAction").takeUnless { it == "null" || it.isBlank() },
-                createdAt = item.optLong("createdAt")
+                createdAt = item.optLong("createdAt"),
+                rawSpeech = item.optString("rawSpeech").also { require(it.length <= 4000) },
+                factsJson = item.optString("factsJson", "{}").also { require(it.length <= 4000) }
             )
         }
         val db = LocalDb.get(context)
