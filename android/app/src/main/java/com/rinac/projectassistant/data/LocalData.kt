@@ -70,6 +70,15 @@ interface ProjectDao {
     @Query("SELECT * FROM updates ORDER BY createdAt DESC")
     fun watchUpdates(): Flow<List<UpdateRow>>
 
+    @Query("SELECT * FROM projects ORDER BY client COLLATE NOCASE")
+    suspend fun getProjectsSnapshot(): List<ProjectRow>
+
+    @Query("SELECT * FROM tasks ORDER BY projectId, stage, title")
+    suspend fun getTasksSnapshot(): List<TaskRow>
+
+    @Query("SELECT * FROM updates ORDER BY createdAt")
+    suspend fun getUpdatesSnapshot(): List<UpdateRow>
+
     @Query("SELECT * FROM projects WHERE client = :name COLLATE NOCASE OR name = :name COLLATE NOCASE LIMIT 1")
     suspend fun findByName(name: String): ProjectRow?
 
