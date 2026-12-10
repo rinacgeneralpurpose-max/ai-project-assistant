@@ -2,6 +2,11 @@ package com.rinac.projectassistant
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.core.app.ApplicationProvider
+import androidx.test.platform.app.InstrumentationRegistry
+import android.content.ContentValues
+import android.content.Intent
+import android.graphics.Bitmap
+import android.provider.MediaStore
 import com.rinac.projectassistant.core.SalesWorkflow
 import com.rinac.projectassistant.data.ProjectRepository
 import kotlinx.coroutines.flow.first
@@ -35,5 +40,34 @@ class ManagementDemoDataTest {
         assertTrue(tasks.any { it.projectId in ids && it.status == "complete" })
         assertTrue(tasks.any { it.projectId in ids && it.status == "locked" })
         assertTrue(repository.updates.first().any { it.projectId in ids })
+        // Save a real Android-emulator dashboard capture in public Pictures.
+        // This survives Gradle's app uninstallation after instrumentation.
+        try {
+            val instrument = InstrumentationRegistry.getInstrumentation()
+            instrument.runOnMainSync {
+                context.startActivity(Intent(context, MainActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }
+            instrument.waitForIdleSync()
+            Thread.sleep(2000)
+            val image = instrument.uiAutomation.takeScreenshot()
+            if (image != null) {
+                val values = ContentValues().apply {
+                    put(MediaStore.Images.Media.DISPLAY_NAME, "rinac-actual-dashboard.png")
+                    put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+                    put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/RinacPilot")
+                }
+                val uri = context.contentResolver.insert(
+                    MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+                if (uri != null) {
+                    context.contentResolver.openOutputStream(uri)?.use {
+                        image.compress(Bitmap.CompressFormat.PNG, 100, it)
+                    }
+                }
+            }
+        } catch (error: Exception) {
+            android.util.Log.w("ManagementDemoTest",
+                "Emulator screenshot is optional: " + error.message)
+        }
     }
 }
