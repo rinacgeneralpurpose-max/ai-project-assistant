@@ -282,6 +282,35 @@ private fun ProjectAssistantApp(vm: MainViewModel = viewModel()) {
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     item {
+                        Card(
+                            colors = CardDefaults.cardColors(containerColor = Color(0xFFFFF2D6)),
+                            border = BorderStroke(1.dp, BrandGold.copy(alpha = 0.65f)),
+                            shape = RoundedCornerShape(14.dp)
+                        ) {
+                            Row(Modifier.fillMaxWidth().padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically) {
+                                Box(Modifier.size(9.dp).clip(RoundedCornerShape(5.dp))
+                                    .background(BrandOrange))
+                                Spacer(Modifier.width(9.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text("MANAGEMENT DEMO · FICTIONAL PROJECTS",
+                                        color = BrandAlert,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        style = MaterialTheme.typography.labelMedium)
+                                    Text(if (!demoInitialized)
+                                        "Preparing four sample projects…"
+                                        else "Explore four sample customers and their 20-task sales workflows.",
+                                        color = BrandInk,
+                                        style = MaterialTheme.typography.bodySmall)
+                                }
+                                if (!demoInitialized) {
+                                    CircularProgressIndicator(Modifier.size(22.dp),
+                                        strokeWidth = 2.dp, color = BrandBlue)
+                                }
+                            }
+                        }
+                    }
+                    item {
                         SummaryStrip(projects.size, activeProjects, totalPending, closedProjects)
                     }
                     item {
@@ -292,14 +321,14 @@ private fun ProjectAssistantApp(vm: MainViewModel = viewModel()) {
                                 modifier = Modifier.weight(1f))
                             TextButton(onClick = {
                                 excelExport.launch("Rinac-Project-Report.xlsx")
-                            }) { Text("Export Excel") }
+                            }) { Text("Export XLSX") }
                         }
                     }
                     item {
                         OutlinedTextField(value = search, onValueChange = { search = it },
                             modifier = Modifier.fillMaxWidth(),
                             singleLine = true,
-                            label = { Text("Search project or stage") },
+                            label = { Text("Search project, client or stage") },
                             leadingIcon = { Icon(Icons.Default.Search, null) })
                     }
                     item {
@@ -322,6 +351,11 @@ private fun ProjectAssistantApp(vm: MainViewModel = viewModel()) {
                             FilterChip(selected = recognitionLanguage == "en-IN",
                                 onClick = { recognitionLanguage = "en-IN" },
                                 label = { Text("English") })
+                        }
+                    }
+                    if (databaseStatus.startsWith("Demo setup failed")) {
+                        item {
+                            Text(databaseStatus, color = MaterialTheme.colorScheme.error)
                         }
                     }
                     if (shown.isEmpty()) {
