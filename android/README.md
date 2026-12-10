@@ -1,4 +1,4 @@
-# Rinac Project Assistant — Native Android management pilot v0.6.0
+# R-assist — R-assist — native Android management pilot v0.7.0
 
 This is a **debug-signed evaluation build**, not a security-certified, managed enterprise release.
 
@@ -10,8 +10,9 @@ This is a **debug-signed evaluation build**, not a security-certified, managed e
 - Automatic internal project UUID and all 20 Lead / Opportunity / Project tasks, with stage gates (General Enquiry, Closed Lost, confirmed order + PO + advance before Project, and JTS handover).
 - Stage-aware next question and conservative extraction of labeled PO/ORIS/JTS/PSS/offer/value fields.
 - Project search, Active/Closed filters, stage/task tree, activity history, Excel report (four sheets), backup and restore through Android document picker.
-- Explicit **Load 4 sample projects** pilot tool: fictional demos only; repeated loads do not replace existing records.
-- Optional approximate 10:00 AM IST local pending-task reminder via WorkManager.
+- **Four fictional DEMO projects are seeded automatically on a clean pilot install** (80 predefined tasks), and a visible Home **Load demos** action can reload absent demonstrations without altering real projects.
+- **Sequential task carry-forward:** completing step N marks earlier ordinary tasks complete and makes the next open step the active reminder. Completing a stage auto-closes prior normal tasks; classification, confirmed order, PO, advance and JTS still require explicit confirmation.
+- **Customizable daily reminder time** (default 10:00 IST) via a visible Home time picker and optional WorkManager notifications.
 
 ## Data handling and limitations
 - **No Google Sign-In, company server sync or Google Sheets updates.**
@@ -26,7 +27,7 @@ CI: `gradle :app:assembleDebug :app:testDebugUnitTest` from `android/`.
 Emulator CI: Android API 35, `connectedDebugAndroidTest` with four fictional customers through actual repository stage transitions. Unit tests cover parser, workflow, long-speech segment aggregation, structured facts, reminder time and XLSX structure.
 
 ## Evaluation installation
-Application ID: `com.rinac.projectassistant.managementdemo`, version `0.6.0`.
+Application ID: `com.rinac.projectassistant.rassistpilot`, version `0.6.0`.
 It installs alongside earlier previews and does **not migrate data across different application IDs**.
 Download the debug APK from this PR's successful Android GitHub Actions artifact. Keep pilot testers on company-approved devices.
 
