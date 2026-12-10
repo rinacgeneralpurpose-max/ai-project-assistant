@@ -191,8 +191,13 @@ class ExtendedVoiceCapture(private val activity: Activity) : RecognitionListener
         ui = ui.copy(message = message, recording = false)
         // Preserve any already finalized phrases, including on network errors.
         if (accumulator.isEmpty && ui.partial.isNotBlank()) accumulator.addFinal(ui.partial)
-        deliver()
-        if (accumulator.isEmpty) onFailure(message)
+        if (accumulator.isEmpty) {
+            stopping = false
+            cancelTimeouts()
+            releaseRecognizer()
+            ui = VoiceCaptureUiState(message = message)
+            onFailure(message)
+        } else deliver()
     }
 
     fun destroy() {
