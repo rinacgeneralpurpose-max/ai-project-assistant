@@ -39,16 +39,16 @@ jobs:
             # Instrumentation tools may remove the APK after running tests.
             # Reinstall the same compiled APK; R-assist then auto-seeds its demo portfolio.
             adb install -r android/app/build/outputs/apk/debug/app-debug.apk
-            adb shell am start -n com.rinac.projectassistant.rassistpilot/com.rinac.projectassistant.MainActivity
+            adb shell am start -n com.rinac.projectassistant.rassistblue/com.rinac.projectassistant.MainActivity
             sleep 12
             mkdir -p android/pilot-screenshots
             adb exec-out screencap -p > android/pilot-screenshots/01-real-dashboard.png
             adb shell input swipe 520 1750 520 700 600
             sleep 3
-            adb exec-out screencap -p > android/pilot-screenshots/02-real-project-list.png
+            adb exec-out screencap -p > android/pilot-screenshots/02-real-project-feed.png
             adb shell input tap 260 1180
             sleep 3
-            adb exec-out screencap -p > android/pilot-screenshots/03-real-expanded-project.png
+            adb exec-out screencap -p > android/pilot-screenshots/03-real-project-interaction.png
       - name: Upload on-emulator images
         if: always()
         uses: actions/upload-artifact@v4
