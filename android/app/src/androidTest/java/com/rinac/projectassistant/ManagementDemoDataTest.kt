@@ -17,7 +17,8 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class ManagementDemoDataTest {
-    @Test fun syntheticPortfolioExercisesLeadOpportunityProjectAndLostOutcomes() = runBlocking {
+    @Test fun syntheticPortfolioExercisesLeadOpportunityProjectAndLostOutcomes() {
+        runBlocking {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
         val repository = ProjectRepository(context)
         val count = repository.seedEvaluationData()
@@ -68,6 +69,7 @@ class ManagementDemoDataTest {
         } catch (error: Exception) {
             android.util.Log.w("ManagementDemoTest",
                 "Emulator screenshot is optional: " + error.message)
+        }
         }
     }
 }
