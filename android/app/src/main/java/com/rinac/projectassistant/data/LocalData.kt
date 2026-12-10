@@ -58,6 +58,9 @@ interface ProjectDao {
     @Query("SELECT * FROM tasks WHERE status = 'pending' ORDER BY dueDate, title")
     fun watchPendingTasks(): Flow<List<TaskRow>>
 
+    @Query("SELECT * FROM tasks WHERE status = 'pending' ORDER BY dueDate, title")
+    suspend fun getPendingTaskSnapshot(): List<TaskRow>
+
     @Query("SELECT * FROM tasks WHERE projectId = :projectId ORDER BY stage, title")
     fun watchProjectTasks(projectId: String): Flow<List<TaskRow>>
 
