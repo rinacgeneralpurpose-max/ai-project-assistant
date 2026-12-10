@@ -53,6 +53,52 @@ class ProjectRepository(context: Context) {
         id
     }
 
+    /**
+     * Explicit, opt-in synthetic demonstration. Never overwrites real projects.
+     * Exercises the same production workflow gates as spoken updates.
+     */
+    suspend fun seedEvaluationData(): Int {
+        val examples = listOf(
+            "DEMO - Northstar Pharma",
+            "DEMO - GreenLeaf Foods",
+            "DEMO - Summit Cold Chain",
+            "DEMO - Meridian Logistics"
+        )
+        var added = 0
+        for ((index, name) in examples.withIndex()) {
+            if (dao.findByName(name) != null) continue
+            val id = createProject(name)
+            added++
+            fun parsed(text: String) = com.rinac.projectassistant.core.NaturalUpdateParser.parse(
+                text, listOf(com.rinac.projectassistant.core.KnownProject(id, name, name)))
+            // Real workflow conversion, with no special demo bypass.
+            when (index) {
+                0 -> {
+                    saveUpdate(parsed("First response done, scope defined and site details received"), id)
+                    saveUpdate(parsed("Customer is interested in starting work"), id)
+                    saveUpdate(parsed("Site visit completed, drawing received and PSS created"), id)
+                    saveUpdate(parsed("Offer submitted, follow-up pending for 15 December 2026"), id)
+                }
+                1 -> {
+                    saveUpdate(parsed("First response completed, scope defined"), id)
+                    saveUpdate(parsed("Site details pending; closing date not yet confirmed"), id)
+                }
+                2 -> {
+                    saveUpdate(parsed("Customer is interested in starting work"), id)
+                    saveUpdate(parsed("Offer submitted, negotiations completed"), id)
+                    saveUpdate(parsed("Order confirmed; purchase order received; advance payment received"), id)
+                    saveUpdate(parsed("ORIS generated, ORIS approval pending"), id)
+                }
+                3 -> {
+                    saveUpdate(parsed("First response completed; customer is interested in starting work"), id)
+                    saveUpdate(parsed("Customer is interested in starting work"), id)
+                    saveUpdate(parsed("Opportunity closed lost"), id)
+                }
+            }
+        }
+        return added
+    }
+
     /** Older local projects also receive the fixed template without deleting data. */
     suspend fun ensureProjectTemplate(projectId: String) = db.withTransaction {
         val project = dao.getProject(projectId) ?: return@withTransaction
