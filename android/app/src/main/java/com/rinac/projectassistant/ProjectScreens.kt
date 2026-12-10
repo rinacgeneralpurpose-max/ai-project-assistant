@@ -34,7 +34,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private val Subdued = Color(0xFF50645A)
+private val Subdued = Color(0xFF45645F)
 
 @Composable
 fun SummaryStrip(total: Int, active: Int, pending: Int, closed: Int) {
@@ -43,7 +43,14 @@ fun SummaryStrip(total: Int, active: Int, pending: Int, closed: Int) {
         listOf(Triple("Projects", total, RinacGreen), Triple("Active", active, RinacGreen),
             Triple("Pending", pending, Color(0xFF9C5B16)),
             Triple("Closed", closed, Subdued)).forEach { (label, number, tint) ->
-            Card(Modifier.weight(1f), shape = RoundedCornerShape(12.dp)) {
+            Card(Modifier.weight(1f), shape = RoundedCornerShape(14.dp),
+                colors = CardDefaults.cardColors(containerColor =
+                    when (label) {
+                        "Projects" -> Color(0xFFDDF9F5)
+                        "Active" -> Color(0xFFE7F8D3)
+                        "Pending" -> Color(0xFFFFF1CD)
+                        else -> Color(0xFFEAEAF9)
+                    })) {
                 Column(Modifier.padding(vertical = 10.dp, horizontal = 7.dp),
                     horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(number.toString(), fontWeight = FontWeight.Bold,
@@ -118,10 +125,13 @@ fun VoiceCapturePanel(recorder: ExtendedVoiceCapture, onStop: () -> Unit,
 
 @Composable
 fun ProjectStageCard(project: ProjectRow, tasks: List<TaskRow>,
-                     updates: List<UpdateRow>) {
+                     updates: List<UpdateRow>, onCompleteTask: (String) -> Unit,
+                     onCompleteStage: (String) -> Unit) {
     var expanded by rememberSaveable(project.id) { mutableStateOf(false) }
     var historyOpen by rememberSaveable(project.id) { mutableStateOf(false) }
-    val pending = tasks.count { it.status == "pending" }
+    var taskToConfirm by remember { mutableStateOf<TaskRow?>(null) }
+    var stageToConfirm by remember { mutableStateOf(false) }
+    val pending = tasks.count { it.status in setOf("pending", "queued") }
     val completed = tasks.count { it.status in listOf("complete", "not_applicable") }
     val terminal = project.stage in listOf(SalesWorkflow.GENERAL,
         SalesWorkflow.LOST, SalesWorkflow.HANDOVER)
@@ -129,7 +139,9 @@ fun ProjectStageCard(project: ProjectRow, tasks: List<TaskRow>,
     val orderedStages = listOf(SalesWorkflow.LEAD, SalesWorkflow.OPPORTUNITY,
         SalesWorkflow.PROJECT)
 
-    Card(shape = RoundedCornerShape(16.dp)) {
+    Card(shape = RoundedCornerShape(17.dp),
+        colors = CardDefaults.cardColors(containerColor = Color.White),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)) {
         Column(Modifier.fillMaxWidth().padding(14.dp)) {
             Row(Modifier.fillMaxWidth().clickable { expanded = !expanded },
                 verticalAlignment = Alignment.CenterVertically) {
@@ -145,20 +157,20 @@ fun ProjectStageCard(project: ProjectRow, tasks: List<TaskRow>,
                     Text(project.stage.ifBlank { SalesWorkflow.LEAD },
                         style = MaterialTheme.typography.bodySmall, color = Subdued)
                 }
-                Text(if (terminal) "Closed" else "$pending pending",
+                Text(if (terminal) "Closed" else "$pending to do",
                     color = RinacGreen, fontWeight = FontWeight.SemiBold,
                     style = MaterialTheme.typography.labelMedium)
             }
             Spacer(Modifier.height(8.dp))
             LinearProgressIndicator(progress = { progress },
                 modifier = Modifier.fillMaxWidth())
-            Text("$completed of ${tasks.size} tasks completed / not applicable",
+            Text("$completed of ${tasks.size} workflow tasks completed",
                 style = MaterialTheme.typography.labelSmall, color = Subdued)
             val suggested = LocalGuidance.question(project.stage,
                 tasks.filter { it.stage == project.stage && it.status == "pending" }
                     .map { it.title })
             if (suggested != null) {
-                Text("NEXT QUESTION", style = MaterialTheme.typography.labelSmall,
+                Text("NEXT ACTION", style = MaterialTheme.typography.labelSmall,
                     color = RinacGreen, fontWeight = FontWeight.SemiBold)
                 Text(suggested, style = MaterialTheme.typography.bodySmall,
                     color = Subdued, maxLines = 3)
@@ -170,7 +182,7 @@ fun ProjectStageCard(project: ProjectRow, tasks: List<TaskRow>,
                     var stageOpen by rememberSaveable(project.id, stage) {
                         mutableStateOf(project.stage == stage)
                     }
-                    val active = stageTasks.count { it.status == "pending" }
+                    val active = stageTasks.count { it.status in setOf("pending", "queued") }
                     val done = stageTasks.count { it.status in listOf("complete", "not_applicable") }
                     Row(modifier = Modifier.fillMaxWidth()
                         .clickable { stageOpen = !stageOpen }
@@ -183,7 +195,7 @@ fun ProjectStageCard(project: ProjectRow, tasks: List<TaskRow>,
                         Text(stage, modifier = Modifier.weight(1f),
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.SemiBold)
-                        Text("$active pending • $done done",
+                        Text("$active to do • $done done",
                             style = MaterialTheme.typography.labelSmall, color = Subdued)
                     }
                     if (stageOpen) {
@@ -207,6 +219,7 @@ fun ProjectStageCard(project: ProjectRow, tasks: List<TaskRow>,
                                     Text(when (task.status) {
                                         "not_applicable" -> "Not applicable"
                                         "locked" -> "Locked until stage transition"
+                                        "queued" -> "Up next in sequence"
                                         "closed" -> "Closed"
                                         else -> task.status.replaceFirstChar(Char::uppercase)
                                     }, style = MaterialTheme.typography.labelSmall,
