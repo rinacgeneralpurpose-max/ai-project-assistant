@@ -1,6 +1,10 @@
 package com.rinac.projectassistant
 
 import android.app.Application
+import android.net.Uri
+import com.rinac.projectassistant.data.LocalBackup
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.rinac.projectassistant.core.NaturalUpdateParser
@@ -21,7 +25,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val updates = repository.updates.stateIn(
         viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    private val _status = MutableStateFlow("Offline mode · Data stays on this phone")
+    val status: StateFlow<String> = _status.asStateFlow()
     init {
+        // Fresh management pilots receive a clearly labeled synthetic portfolio.
+        viewModelScope.launch {
+            try {
+                val prefs = application.getSharedPreferences("rassist-evaluation", 0)
+                if (!prefs.getBoolean("synthetic-data-initialized", false)) {
+                    if (repository.projects.first().isEmpty()) {
+                        repository.seedEvaluationData()
+                    }
+                    prefs.edit().putBoolean("synthetic-data-initialized", true).apply()
+                }
+            } catch (error: Exception) {
+                _status.value = "Demo loading failed: " + (error.message ?: "Unknown")
+            }
+        }
         // Backfill stage templates for projects saved by older app versions.
         viewModelScope.launch {
             repository.projects.collect { list ->
@@ -29,8 +49,44 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
     }
-    private val _status = MutableStateFlow("Offline mode · Data stays on this phone")
-    val status: StateFlow<String> = _status.asStateFlow()
+
+    fun exportBackup(uri: Uri) {
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    LocalBackup.export(getApplication(), uri)
+                }
+                _status.value = "Local JSON backup exported. Store it securely."
+            } catch (error: Exception) {
+                _status.value = "Backup export failed: " + (error.message ?: "unknown error")
+            }
+        }
+    }
+
+    fun restoreBackup(uri: Uri) {
+        viewModelScope.launch {
+            try {
+                val result = withContext(Dispatchers.IO) {
+                    LocalBackup.import(getApplication(), uri)
+                }
+                _status.value = "Restored ${result.projects} projects, ${result.tasks} tasks and ${result.updates} updates; existing records preserved."
+            } catch (error: Exception) {
+                _status.value = "Backup restore failed: " + (error.message ?: "invalid file")
+            }
+        }
+    }
+
+    fun loadEvaluationData() {
+        viewModelScope.launch {
+            try {
+                val count = repository.seedEvaluationData()
+                _status.value = if (count > 0) "$count synthetic demo projects added locally" else
+                    "Sample projects are already present; nothing overwritten."
+            } catch (error: Exception) {
+                _status.value = "Demo data could not be created: " + (error.message ?: "unknown")
+            }
+        }
+    }
 
     fun addProject(displayName: String) {
         viewModelScope.launch {
@@ -56,13 +112,27 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun completeTask(id: String) {
         viewModelScope.launch {
-            repository.markTaskDone(id, true)
-            _status.value = "Task completed on this phone"
+            try {
+                _status.value = repository.markTaskDone(id, true)
+            } catch (error: Exception) {
+                _status.value = error.message ?: "Unable to complete task"
+            }
+        }
+    }
+
+    fun completeStage(projectId: String) {
+        viewModelScope.launch {
+            try {
+                _status.value = repository.markStageDone(projectId)
+            } catch (error: Exception) {
+                _status.value = error.message ?: "Unable to complete stage"
+            }
         }
     }
 
     fun saveUpdate(text: String, projectId: String?,
-                   newProjectName: String? = null, completedTaskId: String? = null) {
+                   newProjectName: String? = null, completedTaskId: String? = null,
+                   rawSpeech: String = "") {
         viewModelScope.launch {
             try {
                 val parsed = NaturalUpdateParser.parse(text, projects.value.map {
@@ -71,7 +141,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 val resolvedId = projectId ?: repository.createProject(
                     requireNotNull(newProjectName) { "Project name is required" }
                 )
-                repository.saveUpdate(parsed, resolvedId, false, completedTaskId)
+                repository.saveUpdate(parsed, resolvedId, false, completedTaskId, rawSpeech)
                 _status.value = "Saved on phone only"
             } catch (error: Exception) {
                 _status.value = error.message ?: "Unable to save update"

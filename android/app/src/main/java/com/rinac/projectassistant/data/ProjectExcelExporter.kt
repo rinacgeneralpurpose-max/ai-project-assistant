@@ -3,6 +3,7 @@ package com.rinac.projectassistant.data
 import java.io.OutputStream
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
+import org.json.JSONObject
 
 /** Writes a genuine Office Open XML workbook without network or dependencies. */
 object ProjectExcelExporter {
@@ -37,17 +38,26 @@ object ProjectExcelExporter {
                tasks: List<TaskRow>, updates: List<UpdateRow>) {
         fun display(id: String): String =
             projects.firstOrNull { it.id == id }?.client ?: id
-        val projectRows = listOf(listOf("Project", "Current Stage", "Pending Tasks", "Internal ID")) +
+        val projectRows = listOf(listOf("Project", "Current Stage", "Outstanding Tasks", "Next Task", "Internal ID")) +
             projects.map { p -> listOf(p.client.ifBlank { p.name },
                 p.stage.ifBlank { "Not specified" },
-                tasks.count { it.projectId == p.id && it.status == "pending" }.toString(), p.id) }
+                tasks.count { it.projectId == p.id && it.status in setOf("pending", "queued") }.toString(),
+                tasks.firstOrNull { it.projectId == p.id && it.status == "pending" }?.title.orEmpty(), p.id) }
         val taskRows = listOf(listOf("Project", "Stage", "Task", "Due Date", "Status")) +
             tasks.map { t -> listOf(display(t.projectId), t.stage, t.title,
                 t.dueDate.orEmpty(), t.status) }
         val updateRows = listOf(listOf("Project", "Update", "Next Action", "Next Due", "Created At")) +
             updates.map { u -> listOf(display(u.projectId), u.transcript,
                 u.proposedAction.orEmpty(), u.proposedDue.orEmpty(), u.createdAt.toString()) }
-        val sheets = listOf("Projects" to projectRows, "Tasks" to taskRows, "History" to updateRows)
+        val fieldRows = listOf(listOf("Project", "Field", "Extracted Value", "Recorded At")) +
+            updates.flatMap { u ->
+                val json = try { JSONObject(u.factsJson) } catch (_: Exception) { JSONObject() }
+                json.keys().asSequence().map { key ->
+                    listOf(display(u.projectId), key, json.optString(key), u.createdAt.toString())
+                }.toList()
+            }
+        val sheets = listOf("Projects" to projectRows, "Tasks" to taskRows,
+            "History" to updateRows, "Extracted Fields" to fieldRows)
         ZipOutputStream(output).use { zip ->
             fun add(path: String, xml: String) {
                 zip.putNextEntry(ZipEntry(path))

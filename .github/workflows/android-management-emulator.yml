@@ -1,0 +1,67 @@
+name: Android management evaluation emulator tests
+on:
+  pull_request:
+    paths:
+      - 'android/**'
+      - '.github/workflows/android-management-emulator.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  emulator:
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Enable hardware acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm || true
+      - name: Seed synthetic customers, verify Room workflows, capture live dashboard
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: |
+            gradle -p android :app:assembleDebug :app:connectedDebugAndroidTest --no-daemon --stacktrace
+            # Instrumentation tools may remove the APK after running tests.
+            # Reinstall the same compiled APK; R-assist then auto-seeds its demo portfolio.
+            adb install -r android/app/build/outputs/apk/debug/app-debug.apk
+            adb shell am start -n com.rinac.projectassistant.rassistpilot/com.rinac.projectassistant.MainActivity
+            sleep 12
+            mkdir -p android/pilot-screenshots
+            adb exec-out screencap -p > android/pilot-screenshots/01-real-dashboard.png
+            adb shell input swipe 520 1750 520 700 600
+            sleep 3
+            adb exec-out screencap -p > android/pilot-screenshots/02-real-project-list.png
+            adb shell input tap 260 1180
+            sleep 3
+            adb exec-out screencap -p > android/pilot-screenshots/03-real-expanded-project.png
+      - name: Upload on-emulator images
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: management-emulator-screenshots
+          path: android/pilot-screenshots/*.png
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Upload device test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: management-emulator-test-results
+          path: android/app/build/outputs/androidTest-results/connected/**/*
+          if-no-files-found: ignore
+          retention-days: 14
