@@ -42,13 +42,31 @@ jobs:
             adb shell am start -n com.rinac.projectassistant.rassistblue/com.rinac.projectassistant.MainActivity
             sleep 12
             mkdir -p android/pilot-screenshots
-            adb exec-out screencap -p > android/pilot-screenshots/01-real-dashboard.png
-            adb shell input swipe 520 1750 520 700 600
-            sleep 3
-            adb exec-out screencap -p > android/pilot-screenshots/02-real-project-feed.png
+            # Some headless Pixel 6 emulators display a launcher ANR overlay on first boot.
+            # If it is present, this taps 'Wait'; otherwise this tap is harmless.
             adb shell input tap 260 1180
             sleep 3
-            adb exec-out screencap -p > android/pilot-screenshots/03-real-project-interaction.png
+            adb exec-out screencap -p > android/pilot-screenshots/01-real-blue-home.png
+            # Expand the first project and its active-stage task list in place.
+            adb shell input tap 525 1460
+            sleep 2
+            adb exec-out screencap -p > android/pilot-screenshots/02-real-project-expanded.png
+            adb shell input swipe 550 1860 550 950 500
+            sleep 2
+            adb exec-out screencap -p > android/pilot-screenshots/03-real-stage-tasks.png
+            # Bottom navigation is functional. Capture each true tab, not design mockups.
+            adb shell input tap 325 2225
+            sleep 2
+            adb exec-out screencap -p > android/pilot-screenshots/04-real-projects-tab.png
+            adb shell input tap 545 2225
+            sleep 2
+            adb exec-out screencap -p > android/pilot-screenshots/05-real-tasks-tab.png
+            adb shell input tap 756 2225
+            sleep 2
+            adb exec-out screencap -p > android/pilot-screenshots/06-real-reports-tab.png
+            adb shell input tap 965 2225
+            sleep 2
+            adb exec-out screencap -p > android/pilot-screenshots/07-real-more-tab.png
       - name: Upload on-emulator images
         if: always()
         uses: actions/upload-artifact@v4
