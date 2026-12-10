@@ -1,6 +1,10 @@
 package com.rinac.projectassistant
 
 import android.app.Application
+import android.net.Uri
+import com.rinac.projectassistant.data.LocalBackup
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.rinac.projectassistant.core.NaturalUpdateParser
@@ -31,6 +35,32 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
     private val _status = MutableStateFlow("Offline mode · Data stays on this phone")
     val status: StateFlow<String> = _status.asStateFlow()
+
+    fun exportBackup(uri: Uri) {
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    LocalBackup.export(getApplication(), uri)
+                }
+                _status.value = "Local JSON backup exported. Store it securely."
+            } catch (error: Exception) {
+                _status.value = "Backup export failed: " + (error.message ?: "unknown error")
+            }
+        }
+    }
+
+    fun restoreBackup(uri: Uri) {
+        viewModelScope.launch {
+            try {
+                val result = withContext(Dispatchers.IO) {
+                    LocalBackup.import(getApplication(), uri)
+                }
+                _status.value = "Restored ${result.projects} projects, ${result.tasks} tasks and ${result.updates} updates; existing records preserved."
+            } catch (error: Exception) {
+                _status.value = "Backup restore failed: " + (error.message ?: "invalid file")
+            }
+        }
+    }
 
     fun loadEvaluationData() {
         viewModelScope.launch {
