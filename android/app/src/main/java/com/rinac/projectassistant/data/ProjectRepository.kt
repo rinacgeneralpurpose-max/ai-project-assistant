@@ -5,6 +5,7 @@ import androidx.room.withTransaction
 import com.rinac.projectassistant.core.ParsedUpdate
 import com.rinac.projectassistant.core.SalesWorkflow
 import com.rinac.projectassistant.core.StructuredFields
+import com.rinac.projectassistant.core.SequentialTaskFlow
 import org.json.JSONObject
 import kotlinx.coroutines.flow.Flow
 import java.util.UUID
@@ -32,12 +33,42 @@ class ProjectRepository(context: Context) {
                 val status = when {
                     currentStage in listOf(SalesWorkflow.GENERAL, SalesWorkflow.LOST,
                         SalesWorkflow.HANDOVER) -> "closed"
-                    item.stage == currentStage -> "pending"
+                    item.stage == currentStage && item.index == 1 -> "pending"
+                    item.stage == currentStage -> "queued"
                     else -> "locked"
                 }
                 dao.putTask(TaskRow(id, projectId, item.title, item.stage, status = status))
             }
         }
+    }
+
+    private suspend fun progressStage(projectId: String, stage: String,
+        explicitlyCompleted: Set<Int> = emptySet(), fullStage: Boolean = false) {
+        val rows = SalesWorkflow.templates.filter { it.stage == stage }.mapNotNull { t ->
+            dao.getTask(taskKey(projectId, stage, t.index))?.let { t.index to it }
+        }
+        val changes = SequentialTaskFlow.advance(stage,
+            rows.map { SequentialTaskFlow.Entry(it.first, it.second.status) },
+            explicitlyCompleted, fullStage)
+        for (change in changes) {
+            val old = rows.first { it.first == change.index }.second
+            if (old.status != change.status) dao.putTask(old.copy(status = change.status,
+                updatedAt = System.currentTimeMillis()))
+        }
+    }
+
+    private suspend fun activateStage(projectId: String, stage: String) {
+        for (t in SalesWorkflow.templates.filter { it.stage == stage }) {
+            val row = dao.getTask(taskKey(projectId, stage, t.index)) ?: continue
+            if (row.status == "locked") dao.putTask(row.copy(status = "queued"))
+        }
+        progressStage(projectId, stage)
+    }
+
+    private suspend fun closeRemaining(projectId: String) {
+        dao.getProjectTasks(projectId).filter {
+            it.status in setOf("pending", "queued", "locked")
+        }.forEach { dao.putTask(it.copy(status = "closed")) }
     }
 
     /** Project ID is an opaque UUID; never requested from the user. */
@@ -52,6 +83,7 @@ class ProjectRepository(context: Context) {
         val id = UUID.randomUUID().toString()
         dao.putProject(ProjectRow(id, name, name, stage = SalesWorkflow.LEAD))
         ensureTemplate(id, SalesWorkflow.LEAD)
+        activateStage(id, SalesWorkflow.LEAD)
         id
     }
 
@@ -112,6 +144,7 @@ class ProjectRepository(context: Context) {
         }
         if (project.stage != stage) dao.putProject(project.copy(stage = stage))
         ensureTemplate(projectId, stage)
+        if (stage !in SequentialTaskFlow.terminal) activateStage(projectId, stage)
     }
 
     // Only retained for legacy local data import; UI does not expose manual task entry.
