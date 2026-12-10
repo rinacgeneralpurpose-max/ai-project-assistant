@@ -32,6 +32,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _status = MutableStateFlow("Offline mode · Data stays on this phone")
     val status: StateFlow<String> = _status.asStateFlow()
 
+    fun loadEvaluationData() {
+        viewModelScope.launch {
+            try {
+                val count = repository.seedEvaluationData()
+                _status.value = if (count > 0) "$count synthetic demo projects added locally" else
+                    "Sample projects are already present; nothing overwritten."
+            } catch (error: Exception) {
+                _status.value = "Demo data could not be created: " + (error.message ?: "unknown")
+            }
+        }
+    }
+
     fun addProject(displayName: String) {
         viewModelScope.launch {
             try {
