@@ -3,6 +3,7 @@ package com.rinac.projectassistant.data
 import java.io.OutputStream
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
+import org.json.JSONObject
 
 /** Writes a genuine Office Open XML workbook without network or dependencies. */
 object ProjectExcelExporter {
@@ -47,7 +48,15 @@ object ProjectExcelExporter {
         val updateRows = listOf(listOf("Project", "Update", "Next Action", "Next Due", "Created At")) +
             updates.map { u -> listOf(display(u.projectId), u.transcript,
                 u.proposedAction.orEmpty(), u.proposedDue.orEmpty(), u.createdAt.toString()) }
-        val sheets = listOf("Projects" to projectRows, "Tasks" to taskRows, "History" to updateRows)
+        val fieldRows = listOf(listOf("Project", "Field", "Extracted Value", "Recorded At")) +
+            updates.flatMap { u ->
+                val json = try { JSONObject(u.factsJson) } catch (_: Exception) { JSONObject() }
+                json.keys().asSequence().map { key ->
+                    listOf(display(u.projectId), key, json.optString(key), u.createdAt.toString())
+                }.toList()
+            }
+        val sheets = listOf("Projects" to projectRows, "Tasks" to taskRows,
+            "History" to updateRows, "Extracted Fields" to fieldRows)
         ZipOutputStream(output).use { zip ->
             fun add(path: String, xml: String) {
                 zip.putNextEntry(ZipEntry(path))
