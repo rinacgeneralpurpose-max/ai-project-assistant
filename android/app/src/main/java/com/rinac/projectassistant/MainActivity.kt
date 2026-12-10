@@ -267,6 +267,53 @@ private fun ProjectAssistantApp(vm: MainViewModel = viewModel()) {
                         SummaryStrip(projects.size, activeProjects, totalPending, closedProjects)
                     }
                     item {
+                        Card(colors = CardDefaults.cardColors(
+                            containerColor = Color(0xFFE4F9EF)),
+                            shape = RoundedCornerShape(16.dp)) {
+                            Row(Modifier.fillMaxWidth().padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text("Management test portfolio",
+                                        fontWeight = FontWeight.Bold, color = DeepTeal)
+                                    val demoCount = projects.count { it.client.startsWith("DEMO - ") }
+                                    Text(if (demoCount > 0)
+                                        "$demoCount fictional demo projects are ready"
+                                        else "Preload fictional customers for quick testing",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = Color(0xFF315D55))
+                                }
+                                TextButton(onClick = { vm.loadEvaluationData() }) {
+                                    Text("Load demos", fontWeight = FontWeight.Bold,
+                                        color = RinacGreen)
+                                }
+                            }
+                        }
+                    }
+                    item {
+                        Card(colors = CardDefaults.cardColors(containerColor = Color.White),
+                            shape = RoundedCornerShape(15.dp)) {
+                            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text("Next-task reminder", fontWeight = FontWeight.SemiBold)
+                                    Text(reminderTimeDisplay + " • " + dueNow + " active next steps",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = Color.DarkGray)
+                                }
+                                TextButton(onClick = {
+                                    val (hour, minute) = LocalMorningReminders.configuredTime(context)
+                                    android.app.TimePickerDialog(context, { _, selectedHour, selectedMinute ->
+                                        LocalMorningReminders.setTime(context, selectedHour, selectedMinute)
+                                        reminderTimeDisplay = LocalMorningReminders.formattedTime(context)
+                                        feedback = "Reminder time set to " + reminderTimeDisplay
+                                    }, hour, minute, false).show()
+                                }) { Text("Edit time") }
+                                Switch(checked = remindersEnabled,
+                                    onCheckedChange = { toggleReminders() })
+                            }
+                        }
+                    }
+                    item {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text("Projects & Tasks",
                                 style = MaterialTheme.typography.titleMedium,
@@ -334,7 +381,7 @@ private fun ProjectAssistantApp(vm: MainViewModel = viewModel()) {
                                 Text("Daily pending-task reminder",
                                     style = MaterialTheme.typography.bodyMedium,
                                     fontWeight = FontWeight.SemiBold)
-                                Text("Around 10:00 AM IST • Works without project sync",
+                                Text("Schedule: " + reminderTimeDisplay + " • No project sync",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = Color.DarkGray)
                             }
@@ -374,7 +421,7 @@ private fun ProjectAssistantApp(vm: MainViewModel = viewModel()) {
                             }
                         }
 
-                        Text("$totalPending pending tasks • ${updates.size} local updates",
+                        Text("$totalPending outstanding tasks • $dueNow next reminders • ${updates.size} saved updates",
                             style = MaterialTheme.typography.labelSmall, color = Color.DarkGray)
                         if (databaseStatus.isNotBlank()) {
                             Text(databaseStatus, style = MaterialTheme.typography.labelSmall,
