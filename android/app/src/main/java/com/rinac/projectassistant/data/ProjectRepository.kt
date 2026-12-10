@@ -154,21 +154,55 @@ class ProjectRepository(context: Context) {
         dao.putTask(TaskRow(UUID.randomUUID().toString(), projectId, title.trim(), stage.trim()))
     }
 
-    /**
-     * A manual checkbox may only complete currently active-stage tasks.
-     * Conditional gates still depend on the purchase order, advance and decision.
-     */
-    suspend fun markTaskDone(taskId: String, completed: Boolean) = db.withTransaction {
-        val row = dao.getTask(taskId) ?: return@withTransaction
-        val project = dao.getProject(row.projectId) ?: return@withTransaction
-        if (project.stage in listOf(SalesWorkflow.GENERAL, SalesWorkflow.LOST,
-                SalesWorkflow.HANDOVER)) return@withTransaction
-        if (row.status == "locked" || row.stage != project.stage) return@withTransaction
-        if (row.stage == SalesWorkflow.LEAD && row.title.contains("Classify lead")) return@withTransaction
-        if (row.stage == SalesWorkflow.OPPORTUNITY &&
-            row.title == "Order received or lost") return@withTransaction
-        dao.putTask(row.copy(status = if (completed) "complete" else "pending",
-            updatedAt = System.currentTimeMillis()))
+    /** Completing task N automatically closes earlier non-gated tasks. */
+    suspend fun markTaskDone(taskId: String, completed: Boolean): String = db.withTransaction {
+        if (!completed) return@withTransaction "Use a new update to correct a completed task."
+        val task = dao.getTask(taskId) ?: return@withTransaction "Task not found."
+        val project = dao.getProject(task.projectId) ?: return@withTransaction "Project not found."
+        val stage = project.stage.ifBlank { SalesWorkflow.LEAD }
+        if (stage in SequentialTaskFlow.terminal) return@withTransaction "This project is closed."
+        if (task.stage != stage || task.status in setOf("locked", "closed"))
+            return@withTransaction "This task is in a locked stage."
+        val index = SalesWorkflow.templates.firstOrNull {
+            it.stage == stage && it.title == task.title
+        }?.index ?: return@withTransaction "This is not a predefined task."
+        if (stage == SalesWorkflow.LEAD && index == 5)
+            return@withTransaction "Classify the lead via voice as Opportunity or General Enquiry."
+        progressStage(task.projectId, stage, setOf(index))
+        if (stage == SalesWorkflow.OPPORTUNITY) {
+            val updated = dao.getProjectTasks(task.projectId)
+            val requirements = setOf(7, 9, 10)
+            if (requirements.all { step -> updated.any {
+                    it.id == taskKey(task.projectId, stage, step) &&
+                        it.status == "complete"
+                } }) {
+                progressStage(task.projectId, stage, fullStage = true)
+                dao.putProject(project.copy(stage = SalesWorkflow.PROJECT,
+                    updatedAt = System.currentTimeMillis()))
+                activateStage(task.projectId, SalesWorkflow.PROJECT)
+                return@withTransaction "Order, PO and advance verified; Project stage opened."
+            }
+        }
+        if (stage == SalesWorkflow.PROJECT && index == 5) {
+            dao.putProject(project.copy(stage = SalesWorkflow.HANDOVER,
+                updatedAt = System.currentTimeMillis()))
+            closeRemaining(task.projectId)
+            return@withTransaction "JTS recorded. Sales handover completed."
+        }
+        "Earlier tasks marked complete; next task added to pending reminders."
+    }
+
+    /** Complete prior work but never silently confirm PO, advance, lost or JTS. */
+    suspend fun markStageDone(projectId: String): String = db.withTransaction {
+        val project = dao.getProject(projectId) ?: return@withTransaction "Project not found."
+        val stage = project.stage.ifBlank { SalesWorkflow.LEAD }
+        if (stage in SequentialTaskFlow.terminal) return@withTransaction "Project is closed."
+        progressStage(projectId, stage, fullStage = true)
+        val next = dao.getProjectTasks(projectId).firstOrNull {
+            it.stage == stage && it.status == "pending"
+        }
+        if (next == null) "Stage tasks completed; confirm the next stage using voice."
+        else "Prior tasks completed; confirmation required for: " + next.title
     }
 
     /** Updates both activity history and predefined stage tasks in one local transaction. */
