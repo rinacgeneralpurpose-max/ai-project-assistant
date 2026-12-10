@@ -422,7 +422,7 @@ private fun ProjectAssistantApp(vm: MainViewModel = viewModel()) {
                     requestRecording()
                 },
                 onSave = { projectId, newName ->
-                    vm.saveUpdate(englishText, projectId, newName)
+                    vm.saveUpdate(englishText, projectId, newName, rawSpeech = rawSpeech)
                     showReview = false
                     feedback = "Update submitted to local storage."
                 }
