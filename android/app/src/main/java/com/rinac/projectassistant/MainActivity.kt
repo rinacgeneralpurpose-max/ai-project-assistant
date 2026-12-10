@@ -12,6 +12,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.result.contract.ActivityResultContracts.CreateDocument
 import androidx.activity.result.contract.ActivityResultContracts.OpenDocument
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.background
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -43,8 +45,11 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-internal val RinacGreen = Color(0xFF176449)
-private val SoftBackground = Color(0xFFF6F8F7)
+internal val RinacGreen = Color(0xFF00786B)
+internal val AccentLime = Color(0xFFBBF756)
+internal val DeepTeal = Color(0xFF053F3C)
+internal val BrightCyan = Color(0xFF05C6BF)
+private val SoftBackground = Color(0xFFF2FAF9)
 
 @Composable
 private fun ProjectAssistantApp(vm: MainViewModel = viewModel()) {
@@ -67,6 +72,7 @@ private fun ProjectAssistantApp(vm: MainViewModel = viewModel()) {
     var recognitionLanguage by rememberSaveable { mutableStateOf("hi-IN") }
     var remindersEnabled by remember { mutableStateOf(LocalMorningReminders.enabled(context)) }
     var pilotToolsOpen by rememberSaveable { mutableStateOf(false) }
+    var reminderTimeDisplay by remember { mutableStateOf(LocalMorningReminders.formattedTime(context)) }
     var confirmSampleData by remember { mutableStateOf(false) }
     var privacyInfoOpen by remember { mutableStateOf(false) }
 
@@ -138,7 +144,7 @@ private fun ProjectAssistantApp(vm: MainViewModel = viewModel()) {
         if (granted) {
             LocalMorningReminders.setEnabled(context, true)
             remindersEnabled = true
-            feedback = "Morning reminders enabled for around 10 AM IST."
+            feedback = "Daily reminders enabled at " + LocalMorningReminders.formattedTime(context) + " (approximate)."
         } else {
             remindersEnabled = false
             feedback = "Notification permission denied. Morning reminders stay off."
@@ -188,7 +194,8 @@ private fun ProjectAssistantApp(vm: MainViewModel = viewModel()) {
         if (uri != null) vm.restoreBackup(uri)
     }
 
-    val totalPending = allTasks.count { it.status == "pending" }
+    val totalPending = allTasks.count { it.status == "pending" || it.status == "queued" }
+    val dueNow = allTasks.count { it.status == "pending" }
     val activeProjects = projects.count { it.stage !in listOf(
         SalesWorkflow.GENERAL, SalesWorkflow.LOST, SalesWorkflow.HANDOVER) }
     val closedProjects = projects.size - activeProjects
@@ -202,44 +209,53 @@ private fun ProjectAssistantApp(vm: MainViewModel = viewModel()) {
                 .any { it.contains(search.trim(), ignoreCase = true) }
         inFilter && inSearch
     }.sortedWith(compareByDescending<com.rinac.projectassistant.data.ProjectRow> { project ->
-        allTasks.count { it.projectId == project.id && it.status == "pending" }
+        allTasks.count { it.projectId == project.id && it.status in setOf("pending", "queued") }
     }.thenBy { it.client.lowercase() })
 
     MaterialTheme(colorScheme = lightColorScheme(
-        primary = RinacGreen, background = SoftBackground,
-        surface = Color.White, surfaceVariant = Color(0xFFE6F2EC)
+        primary = RinacGreen, secondary = BrightCyan,
+        tertiary = AccentLime, background = SoftBackground,
+        surface = Color.White, surfaceVariant = Color(0xFFE2F7F2)
     )) {
         Scaffold(containerColor = SoftBackground) { padding ->
             Column(Modifier.fillMaxSize().padding(padding)) {
                 Column(
-                    Modifier.fillMaxWidth().fillMaxHeight(0.20f)
-                        .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
+                    modifier = Modifier.fillMaxWidth().fillMaxHeight(0.20f)
+                        .background(Brush.horizontalGradient(listOf(
+                            DeepTeal, RinacGreen, Color(0xFF009F94))))
+                        .padding(horizontal = 18.dp, vertical = 12.dp),
                     verticalArrangement = Arrangement.SpaceBetween
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            Text("My Projects", style = MaterialTheme.typography.headlineSmall,
-                                fontWeight = FontWeight.Bold)
-                            Text("Voice-first sales assistant",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = Color.DarkGray)
+                            Text("R-assist", style = MaterialTheme.typography.headlineMedium,
+                                fontWeight = FontWeight.ExtraBold, color = Color.White)
+                            Text("Speak. Track. Finish.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = Color(0xFFCEF9EF))
                         }
-                        Text("Local data", color = RinacGreen,
-                            style = MaterialTheme.typography.labelLarge)
+                        Surface(color = Color.White.copy(alpha = 0.17f),
+                            shape = RoundedCornerShape(50.dp)) {
+                            Text("LOCAL PILOT", color = Color.White,
+                                style = MaterialTheme.typography.labelSmall,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp))
+                        }
                     }
                     Button(onClick = { requestRecording() },
                         enabled = !showRecorder && !translating,
-                        modifier = Modifier.fillMaxWidth().height(54.dp),
-                        shape = RoundedCornerShape(14.dp)) {
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = AccentLime, contentColor = DeepTeal),
+                        modifier = Modifier.fillMaxWidth().height(58.dp),
+                        shape = RoundedCornerShape(17.dp)) {
                         if (translating) {
-                            CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp,
-                                color = Color.White)
-                        } else {
-                            Icon(Icons.Default.Mic, contentDescription = null)
-                        }
-                        Spacer(Modifier.width(8.dp))
-                        Text(if (translating) "Preparing English transcript…" else "Add / Update Project",
-                            style = MaterialTheme.typography.titleMedium)
+                            CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp,
+                                color = DeepTeal)
+                        } else Icon(Icons.Default.Mic, contentDescription = null)
+                        Spacer(Modifier.width(9.dp))
+                        Text(if (translating) "Preparing English transcript…"
+                            else "Add / Update by Voice",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold)
                     }
                 }
                 LazyColumn(
