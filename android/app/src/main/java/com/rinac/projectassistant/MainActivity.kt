@@ -10,6 +10,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.result.contract.ActivityResultContracts.CreateDocument
+import androidx.activity.result.contract.ActivityResultContracts.OpenDocument
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -65,6 +66,9 @@ private fun ProjectAssistantApp(vm: MainViewModel = viewModel()) {
     var filter by rememberSaveable { mutableStateOf("All") }
     var recognitionLanguage by rememberSaveable { mutableStateOf("hi-IN") }
     var remindersEnabled by remember { mutableStateOf(LocalMorningReminders.enabled(context)) }
+    var pilotToolsOpen by rememberSaveable { mutableStateOf(false) }
+    var confirmSampleData by remember { mutableStateOf(false) }
+    var privacyInfoOpen by remember { mutableStateOf(false) }
 
     val recorder = remember(activity) { ExtendedVoiceCapture(activity) }
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -171,6 +175,17 @@ private fun ProjectAssistantApp(vm: MainViewModel = viewModel()) {
                 feedback = "Excel export failed: " + (error.message ?: "Storage error")
             }
         }
+    }
+
+    val backupExport = rememberLauncherForActivityResult(
+        CreateDocument("application/json")
+    ) { uri ->
+        if (uri != null) vm.exportBackup(uri)
+    }
+    val backupImport = rememberLauncherForActivityResult(
+        OpenDocument()
+    ) { uri ->
+        if (uri != null) vm.restoreBackup(uri)
     }
 
     val totalPending = allTasks.count { it.status == "pending" }
@@ -316,6 +331,33 @@ private fun ProjectAssistantApp(vm: MainViewModel = viewModel()) {
                             translationWarning = ""
                             showReview = true
                         }) { Text("Type an update instead") }
+                        HorizontalDivider(Modifier.padding(vertical = 7.dp))
+                        TextButton(onClick = { pilotToolsOpen = !pilotToolsOpen }) {
+                            Text(if (pilotToolsOpen) "Hide pilot tools" else "Pilot tools: demo / backup / privacy")
+                        }
+                        if (pilotToolsOpen) {
+                            Text("Evaluation: synthetic records only. Real projects stay unchanged.",
+                                style = MaterialTheme.typography.labelSmall, color = Color.DarkGray)
+                            OutlinedButton(onClick = { confirmSampleData = true },
+                                modifier = Modifier.fillMaxWidth()) { Text("Load 4 sample projects") }
+                            Row(Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(onClick = {
+                                    backupExport.launch("Rinac-Assistant-Backup.json")
+                                }, modifier = Modifier.weight(1f)) {
+                                    Text("Backup")
+                                }
+                                OutlinedButton(onClick = {
+                                    backupImport.launch(arrayOf("application/json", "text/plain"))
+                                }, modifier = Modifier.weight(1f)) {
+                                    Text("Restore")
+                                }
+                            }
+                            TextButton(onClick = { privacyInfoOpen = true }) {
+                                Text("Voice privacy and local data")
+                            }
+                        }
+
                         Text("$totalPending pending tasks • ${updates.size} local updates",
                             style = MaterialTheme.typography.labelSmall, color = Color.DarkGray)
                         if (databaseStatus.isNotBlank()) {
@@ -329,6 +371,36 @@ private fun ProjectAssistantApp(vm: MainViewModel = viewModel()) {
                     }
                 }
             }
+        }
+
+        if (confirmSampleData) {
+            AlertDialog(
+                onDismissRequest = { confirmSampleData = false },
+                title = { Text("Load sample sales projects?") },
+                text = { Text("Creates four clearly labeled synthetic DEMO projects. " +
+                    "Existing projects and history will not be overwritten. " +
+                    "The examples cover Lead, Opportunity, Project and Closed Lost.") },
+                confirmButton = { Button(onClick = {
+                    vm.loadEvaluationData()
+                    confirmSampleData = false
+                }) { Text("Load sample data") } },
+                dismissButton = { TextButton(onClick = {
+                    confirmSampleData = false
+                }) { Text("Cancel") } }
+            )
+        }
+        if (privacyInfoOpen) {
+            AlertDialog(onDismissRequest = { privacyInfoOpen = false },
+                title = { Text("Privacy and pilot limits") },
+                text = { Text("Projects, tasks and notes are stored only in the device database. " +
+                    "Google/Android speech recognition may process spoken audio online, " +
+                    "and translation packs may download. The app has no account sign-in " +
+                    "or project-data sync. Excel and JSON backups are unencrypted " +
+                    "files controlled by the person who exports them. " +
+                    "Uninstalling this preview can delete its local database.") },
+                confirmButton = { TextButton(onClick = { privacyInfoOpen = false }) {
+                    Text("Close")
+                } })
         }
 
         if (showRecorder) {
