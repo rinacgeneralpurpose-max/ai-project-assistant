@@ -25,7 +25,27 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val updates = repository.updates.stateIn(
         viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    private val _demoInitialized = MutableStateFlow(false)
+    val demoInitialized: StateFlow<Boolean> = _demoInitialized.asStateFlow()
+
     init {
+        // Only for the separate management demonstration package.
+        // Four clearly fictional projects are automatically provisioned on first launch.
+        viewModelScope.launch {
+            val prefs = getApplication<Application>()
+                .getSharedPreferences("management-pilot-v7", android.content.Context.MODE_PRIVATE)
+            try {
+                if (!prefs.getBoolean("seeded_once", false)) {
+                    repository.seedEvaluationData()
+                    prefs.edit().putBoolean("seeded_once", true).apply()
+                    _status.value = "Demo ready: four fictional projects, 20 predefined tasks each."
+                }
+            } catch (error: Exception) {
+                _status.value = "Demo setup failed: " + (error.message ?: "unknown")
+            } finally {
+                _demoInitialized.value = true
+            }
+        }
         // Backfill stage templates for projects saved by older app versions.
         viewModelScope.launch {
             repository.projects.collect { list ->
