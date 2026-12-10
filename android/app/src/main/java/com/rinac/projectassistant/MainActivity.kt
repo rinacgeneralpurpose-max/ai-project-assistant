@@ -248,6 +248,18 @@ private fun ProjectAssistantApp(vm: MainViewModel = viewModel()) {
                             }
                         }
                     }
+                    item {
+                        Row(verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("Speech:", style = MaterialTheme.typography.labelMedium)
+                            FilterChip(selected = recognitionLanguage == "hi-IN",
+                                onClick = { recognitionLanguage = "hi-IN" },
+                                label = { Text("Hindi / Hinglish") })
+                            FilterChip(selected = recognitionLanguage == "en-IN",
+                                onClick = { recognitionLanguage = "en-IN" },
+                                label = { Text("English") })
+                        }
+                    }
                     if (shown.isEmpty()) {
                         item {
                             Card(shape = RoundedCornerShape(14.dp)) {
