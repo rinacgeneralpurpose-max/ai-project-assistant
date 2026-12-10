@@ -104,7 +104,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun saveUpdate(text: String, projectId: String?,
-                   newProjectName: String? = null, completedTaskId: String? = null) {
+                   newProjectName: String? = null, completedTaskId: String? = null,
+                   rawSpeech: String = "") {
         viewModelScope.launch {
             try {
                 val parsed = NaturalUpdateParser.parse(text, projects.value.map {
@@ -113,7 +114,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 val resolvedId = projectId ?: repository.createProject(
                     requireNotNull(newProjectName) { "Project name is required" }
                 )
-                repository.saveUpdate(parsed, resolvedId, false, completedTaskId)
+                repository.saveUpdate(parsed, resolvedId, false, completedTaskId, rawSpeech)
                 _status.value = "Saved on phone only"
             } catch (error: Exception) {
                 _status.value = error.message ?: "Unable to save update"
