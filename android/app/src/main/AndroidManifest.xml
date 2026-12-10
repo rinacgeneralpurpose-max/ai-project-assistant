@@ -12,7 +12,9 @@
     <application
         android:allowBackup="false"
         android:fullBackupContent="false"
-        android:label="Rinac Assistant Pilot"
+        android:label="Rinac Assistant 0.7 Pilot"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher"
         android:supportsRtl="true"
         android:theme="@android:style/Theme.Material.Light.NoActionBar"
         android:usesCleartextTraffic="false">
