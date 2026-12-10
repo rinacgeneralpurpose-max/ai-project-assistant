@@ -17,7 +17,7 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class ManagementDemoDataTest {
-    @Test fun syntheticPortfolioExercisesLeadOpportunityProjectAndLostOutcomes() = runBlocking {
+    @Test fun syntheticPortfolioExercisesLeadOpportunityProjectAndLostOutcomes() = runBlocking<Unit> {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
         val repository = ProjectRepository(context)
         val count = repository.seedEvaluationData()
