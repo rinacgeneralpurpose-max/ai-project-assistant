@@ -8,11 +8,11 @@ android {
     namespace = "com.rinac.projectassistant"
     compileSdk = 35
     defaultConfig {
-        applicationId = "com.rinac.projectassistant.localpreview5"
+        applicationId = "com.rinac.projectassistant.managementdemo"
         minSdk = 26
         targetSdk = 35
-        versionCode = 12
-        versionName = "0.5.0"
+        versionCode = 13
+        versionName = "0.6.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     compileOptions {
@@ -42,4 +42,5 @@ dependencies {
     implementation("com.google.mlkit:language-id:17.0.6")
     implementation("com.google.mlkit:translate:17.0.3")
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
 }
