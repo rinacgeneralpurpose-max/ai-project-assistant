@@ -36,13 +36,10 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           script: |
             gradle -p android :app:assembleDebug :app:connectedDebugAndroidTest --no-daemon --stacktrace
-            adb shell am start -n com.rinac.projectassistant.managementdemo/com.rinac.projectassistant.MainActivity
-            sleep 8
-            mkdir -p pilot-screenshots
-            adb exec-out screencap -p > pilot-screenshots/01-dashboard-synthetic.png
-            adb shell input swipe 500 1700 500 750 650
-            sleep 3
-            adb exec-out screencap -p > pilot-screenshots/02-project-list-synthetic.png
+            mkdir -p android/pilot-screenshots
+            adb shell ls /sdcard/Pictures/RinacPilot || true
+            adb pull /sdcard/Pictures/RinacPilot/rinac-actual-dashboard.png android/pilot-screenshots/01-actual-emulator-dashboard.png || true
+            # Instrumentation assertions are the release gate; screenshot is a supplemental artifact.
       - name: Upload on-emulator images
         if: always()
         uses: actions/upload-artifact@v4
