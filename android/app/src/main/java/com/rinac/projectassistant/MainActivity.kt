@@ -221,34 +221,59 @@ private fun ProjectAssistantApp(vm: MainViewModel = viewModel()) {
         Scaffold(containerColor = SoftBackground) { padding ->
             Column(Modifier.fillMaxSize().padding(padding)) {
                 Column(
-                    Modifier.fillMaxWidth().fillMaxHeight(0.20f)
-                        .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
+                    modifier = Modifier.fillMaxWidth().fillMaxHeight(0.20f)
+                        .background(Brush.linearGradient(
+                            listOf(BrandRoyal, BrandBlue, BrandTeal)))
+                        .padding(horizontal = 18.dp, vertical = 10.dp),
                     verticalArrangement = Arrangement.SpaceBetween
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text("My Projects", style = MaterialTheme.typography.headlineSmall,
-                                fontWeight = FontWeight.Bold)
-                            Text("Voice-first sales assistant",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = Color.DarkGray)
+                        Box(Modifier.size(40.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color.White.copy(alpha = 0.19f)),
+                            contentAlignment = Alignment.Center) {
+                            Text("R", color = Color.White,
+                                style = MaterialTheme.typography.headlineMedium,
+                                fontWeight = FontWeight.ExtraBold)
                         }
-                        Text("Local data", color = RinacGreen,
-                            style = MaterialTheme.typography.labelLarge)
+                        Spacer(Modifier.width(10.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text("Rinac Assistant", color = Color.White,
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.ExtraBold)
+                            Text("Voice-first project manager",
+                                color = Color.White.copy(alpha = 0.86f),
+                                style = MaterialTheme.typography.labelMedium)
+                        }
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text("PILOT 0.7", color = BrandGold,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.ExtraBold)
+                            Text("LOCAL DATA", color = Color.White,
+                                style = MaterialTheme.typography.labelSmall)
+                        }
                     }
-                    Button(onClick = { requestRecording() },
+                    Button(
+                        onClick = { requestRecording() },
                         enabled = !showRecorder && !translating,
                         modifier = Modifier.fillMaxWidth().height(54.dp),
-                        shape = RoundedCornerShape(14.dp)) {
+                        shape = RoundedCornerShape(15.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = BrandGold, contentColor = BrandNavy)
+                    ) {
                         if (translating) {
-                            CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp,
-                                color = Color.White)
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp,
+                                color = BrandNavy)
                         } else {
                             Icon(Icons.Default.Mic, contentDescription = null)
                         }
-                        Spacer(Modifier.width(8.dp))
-                        Text(if (translating) "Preparing English transcript…" else "Add / Update Project",
-                            style = MaterialTheme.typography.titleMedium)
+                        Spacer(Modifier.width(10.dp))
+                        Text(if (translating) "Preparing English transcript…"
+                            else "ADD / UPDATE BY VOICE",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.ExtraBold)
                     }
                 }
                 LazyColumn(
