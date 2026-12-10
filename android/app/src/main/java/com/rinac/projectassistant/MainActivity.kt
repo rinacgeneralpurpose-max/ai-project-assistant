@@ -176,7 +176,7 @@ private fun ProjectAssistantApp(vm: MainViewModel = viewModel()) {
                 stream.use {
                     ProjectExcelExporter.export(it, projects, allTasks, updates)
                 }
-                feedback = "Excel workbook saved: Projects, Tasks and History."
+                feedback = "Excel saved: Projects, Tasks, History and Extracted Fields."
             } catch (error: Exception) {
                 feedback = "Excel export failed: " + (error.message ?: "Storage error")
             }
@@ -372,7 +372,9 @@ private fun ProjectAssistantApp(vm: MainViewModel = viewModel()) {
                     items(shown, key = { it.id }) { project ->
                         ProjectStageCard(project,
                             tasks = allTasks.filter { it.projectId == project.id },
-                            updates = updates.filter { it.projectId == project.id })
+                            updates = updates.filter { it.projectId == project.id },
+                            onCompleteTask = vm::completeTask,
+                            onCompleteStage = vm::completeStage)
                     }
                     item {
                         HorizontalDivider(Modifier.padding(top = 6.dp, bottom = 4.dp))
