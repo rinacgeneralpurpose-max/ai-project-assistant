@@ -28,6 +28,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.rinac.projectassistant.core.EnglishTranscriptConverter
 import com.rinac.projectassistant.core.SalesWorkflow
 import com.rinac.projectassistant.data.ProjectExcelExporter
@@ -64,9 +67,21 @@ private fun ProjectAssistantApp(vm: MainViewModel = viewModel()) {
     var remindersEnabled by remember { mutableStateOf(LocalMorningReminders.enabled(context)) }
 
     val recorder = remember(activity) { ExtendedVoiceCapture(activity) }
-    DisposableEffect(recorder) {
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(recorder, lifecycleOwner) {
         LocalMorningReminders.ensureScheduled(context)
-        onDispose { recorder.destroy() }
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP && showRecorder) {
+                recorder.cancel()
+                showRecorder = false
+                feedback = "Voice capture stopped when the app left the foreground."
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            recorder.destroy()
+        }
     }
 
     recorder.onComplete = { raw ->
