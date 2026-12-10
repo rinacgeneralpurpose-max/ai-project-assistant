@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- R signet with an open counter -->
+    <path android:fillColor="#FFFFFFFF" android:fillType="evenOdd"
+        android:pathData="M28,18 L57,18 C76,18 87,28 87,44 C87,56 79,64 68,68 L88,89 L68,89 L51,70 L45,70 L45,89 L28,89 Z M45,35 L45,53 L56,53 C64,53 69,50 69,44 C69,38 64,35 56,35 Z"/>
+    <!-- Teal orbit -->
+    <path android:fillColor="@android:color/transparent"
+        android:strokeColor="#FF14E4CA" android:strokeWidth="5.5"
+        android:strokeLineCap="round"
+        android:pathData="M17,77 C36,98 63,94 90,76"/>
+    <!-- Orange/gold task completion marker -->
+    <path android:fillColor="@android:color/transparent"
+        android:strokeColor="#FFFFBD2A" android:strokeWidth="7.5"
+        android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M63,69 L74,79 L94,55"/>
+</vector>
