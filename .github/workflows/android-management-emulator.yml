@@ -35,8 +35,7 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           script: |
-            cd android
-            gradle :app:assembleDebug :app:connectedDebugAndroidTest --no-daemon --stacktrace
+            gradle -p android :app:assembleDebug :app:connectedDebugAndroidTest --no-daemon --stacktrace
             adb shell am start -n com.rinac.projectassistant.managementdemo/com.rinac.projectassistant.MainActivity
             sleep 8
             mkdir -p pilot-screenshots
