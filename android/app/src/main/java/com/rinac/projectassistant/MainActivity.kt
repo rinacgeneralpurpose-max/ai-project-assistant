@@ -12,6 +12,10 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.result.contract.ActivityResultContracts.CreateDocument
 import androidx.activity.result.contract.ActivityResultContracts.OpenDocument
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.background
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -43,8 +47,8 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-internal val RinacGreen = Color(0xFF176449)
-private val SoftBackground = Color(0xFFF6F8F7)
+internal val RinacGreen = BrandBlue
+private val SoftBackground = BrandCanvas
 
 @Composable
 private fun ProjectAssistantApp(vm: MainViewModel = viewModel()) {
@@ -54,6 +58,7 @@ private fun ProjectAssistantApp(vm: MainViewModel = viewModel()) {
     val allTasks by vm.allTasks.collectAsState()
     val updates by vm.updates.collectAsState()
     val databaseStatus by vm.status.collectAsState()
+    val demoInitialized by vm.demoInitialized.collectAsState()
 
     var showRecorder by remember { mutableStateOf(false) }
     var showReview by remember { mutableStateOf(false) }
@@ -206,8 +211,12 @@ private fun ProjectAssistantApp(vm: MainViewModel = viewModel()) {
     }.thenBy { it.client.lowercase() })
 
     MaterialTheme(colorScheme = lightColorScheme(
-        primary = RinacGreen, background = SoftBackground,
-        surface = Color.White, surfaceVariant = Color(0xFFE6F2EC)
+        primary = BrandBlue, onPrimary = Color.White,
+        secondary = BrandTeal, onSecondary = Color.White,
+        tertiary = BrandOrange, onTertiary = BrandNavy,
+        background = BrandCanvas, onBackground = BrandInk,
+        surface = Color.White, onSurface = BrandInk,
+        surfaceVariant = BrandSoftBlue, onSurfaceVariant = BrandMuted
     )) {
         Scaffold(containerColor = SoftBackground) { padding ->
             Column(Modifier.fillMaxSize().padding(padding)) {
