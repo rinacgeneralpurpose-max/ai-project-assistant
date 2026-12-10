@@ -2,6 +2,8 @@ package com.rinac.projectassistant
 
 import android.os.SystemClock
 import androidx.compose.foundation.*
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -34,21 +36,34 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private val Subdued = Color(0xFF50645A)
+private val Subdued = BrandMuted
 
 @Composable
 fun SummaryStrip(total: Int, active: Int, pending: Int, closed: Int) {
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp),
+    val stats = listOf(
+        Triple("Projects", total, BrandBlue),
+        Triple("Active", active, BrandPositive),
+        Triple("Pending", pending, BrandAlert),
+        Triple("Closed", closed, BrandRoyal)
+    )
+    val backgrounds = listOf(
+        Color(0xFFE3EDFF), Color(0xFFDEF8F1),
+        Color(0xFFFFF0D9), Color(0xFFEDEAFF)
+    )
+    Row(horizontalArrangement = Arrangement.spacedBy(7.dp),
         modifier = Modifier.fillMaxWidth()) {
-        listOf(Triple("Projects", total, RinacGreen), Triple("Active", active, RinacGreen),
-            Triple("Pending", pending, Color(0xFF9C5B16)),
-            Triple("Closed", closed, Subdued)).forEach { (label, number, tint) ->
-            Card(Modifier.weight(1f), shape = RoundedCornerShape(12.dp)) {
-                Column(Modifier.padding(vertical = 10.dp, horizontal = 7.dp),
+        stats.forEachIndexed { index, (label, number, tint) ->
+            Card(
+                modifier = Modifier.weight(1f),
+                colors = CardDefaults.cardColors(containerColor = backgrounds[index]),
+                border = BorderStroke(1.dp, tint.copy(alpha = 0.14f)),
+                shape = RoundedCornerShape(13.dp)
+            ) {
+                Column(Modifier.fillMaxWidth().padding(vertical = 12.dp, horizontal = 3.dp),
                     horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(number.toString(), fontWeight = FontWeight.Bold,
-                        color = tint, style = MaterialTheme.typography.titleMedium)
-                    Text(label, color = Subdued,
+                    Text(number.toString(), fontWeight = FontWeight.ExtraBold,
+                        color = tint, style = MaterialTheme.typography.titleLarge)
+                    Text(label, color = BrandInk,
                         style = MaterialTheme.typography.labelSmall, maxLines = 1)
                 }
             }
