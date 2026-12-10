@@ -69,10 +69,9 @@ fun BlueConceptProjectCard(
         color = Color.White,
         border = BorderStroke(1.dp, Color(0xFFCADDF5))
     ) {
-        Row {
-            Box(Modifier.width(6.dp).fillMaxHeight()
-                .background(accent))
-            Column(Modifier.weight(1f).padding(13.dp),
+        Column {
+            Box(Modifier.fillMaxWidth().height(5.dp).background(accent))
+            Column(Modifier.fillMaxWidth().padding(13.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth().clickable { expanded = !expanded },
