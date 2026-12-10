@@ -24,6 +24,8 @@ import androidx.compose.ui.window.DialogProperties
 import com.rinac.projectassistant.core.KnownProject
 import com.rinac.projectassistant.core.NaturalUpdateParser
 import com.rinac.projectassistant.core.SalesWorkflow
+import com.rinac.projectassistant.core.LocalGuidance
+import com.rinac.projectassistant.core.StructuredFields
 import com.rinac.projectassistant.data.ProjectRow
 import com.rinac.projectassistant.data.TaskRow
 import com.rinac.projectassistant.data.UpdateRow
@@ -152,6 +154,15 @@ fun ProjectStageCard(project: ProjectRow, tasks: List<TaskRow>,
                 modifier = Modifier.fillMaxWidth())
             Text("$completed of ${tasks.size} tasks completed / not applicable",
                 style = MaterialTheme.typography.labelSmall, color = Subdued)
+            val suggested = LocalGuidance.question(project.stage,
+                tasks.filter { it.stage == project.stage && it.status == "pending" }
+                    .map { it.title })
+            if (suggested != null) {
+                Text("NEXT QUESTION", style = MaterialTheme.typography.labelSmall,
+                    color = RinacGreen, fontWeight = FontWeight.SemiBold)
+                Text(suggested, style = MaterialTheme.typography.bodySmall,
+                    color = Subdued, maxLines = 3)
+            }
             if (expanded) {
                 HorizontalDivider(Modifier.padding(vertical = 10.dp))
                 orderedStages.forEach { stage ->
@@ -343,6 +354,27 @@ fun ProjectUpdateReview(
                         Checkbox(checked = createNew,
                             onCheckedChange = { createNew = it })
                         Text("Create new project and its 20 stage tasks",
+                            style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+                val recognizedFacts = remember(english) {
+                    StructuredFields.extract(english)
+                }
+                if (recognizedFacts.isNotEmpty()) {
+                    Text("Extracted sales details",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold)
+                    recognizedFacts.forEach { (label, value) ->
+                        Text("$label: $value",
+                            style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+                if (project != null) {
+                    val nextQuestion = LocalGuidance.question(project.stage,
+                        projectTasks.filter { it.status == "pending" }.map { it.title })
+                    if (nextQuestion != null) {
+                        Text("Next missing detail: $nextQuestion",
+                            color = RinacGreen,
                             style = MaterialTheme.typography.bodySmall)
                     }
                 }
