@@ -3,6 +3,8 @@ package com.rinac.projectassistant.data
 import android.content.Context
 import androidx.room.*
 import kotlinx.coroutines.flow.Flow
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Entity(tableName = "projects")
 data class ProjectRow(
@@ -35,7 +37,9 @@ data class UpdateRow(
     val proposedAction: String?,
     val createdAt: Long = System.currentTimeMillis(),
     val syncState: String = "local_only",
-    val serverSubmissionId: String? = null
+    val serverSubmissionId: String? = null,
+    val rawSpeech: String = "",
+    val factsJson: String = "{}"
 )
 
 @Entity(tableName = "outbox", indices = [Index(value = ["updateId"], unique = true)])
@@ -127,18 +131,24 @@ interface ProjectDao {
 
 @Database(
     entities = [ProjectRow::class, TaskRow::class, UpdateRow::class, OutboxRow::class],
-    version = 1,
+    version = 2,
     exportSchema = true
 )
 abstract class LocalDb : RoomDatabase() {
     abstract fun dao(): ProjectDao
     companion object {
+        private val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE updates ADD COLUMN rawSpeech TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE updates ADD COLUMN factsJson TEXT NOT NULL DEFAULT '{}'")
+            }
+        }
         @Volatile private var instance: LocalDb? = null
         fun get(context: Context): LocalDb = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(
                 context.applicationContext, LocalDb::class.java,
                 "project-assistant-offline.db"
-            ).build().also { instance = it }
+            ).addMigrations(MIGRATION_1_2).build().also { instance = it }
         }
     }
 }
