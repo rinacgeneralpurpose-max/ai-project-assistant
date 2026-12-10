@@ -246,7 +246,8 @@ fun BlueConceptDashboard(
                                 tasks = tasks.filter { it.projectId == project.id },
                                 updates = updates.filter { it.projectId == project.id },
                                 onCompleteTask = onCompleteTask,
-                                onCompleteStage = onCompleteStage
+                                onCompleteStage = onCompleteStage,
+                                onRecord = onRecord
                             )
                         }
                     }
