@@ -26,6 +26,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val updates = repository.updates.stateIn(
         viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     init {
+        // Fresh management pilots receive a clearly labeled synthetic portfolio.
+        viewModelScope.launch {
+            try {
+                val prefs = application.getSharedPreferences("rassist-evaluation", 0)
+                if (!prefs.getBoolean("synthetic-data-initialized", false)) {
+                    if (repository.projects.first().isEmpty()) {
+                        repository.seedEvaluationData()
+                    }
+                    prefs.edit().putBoolean("synthetic-data-initialized", true).apply()
+                }
+            } catch (error: Exception) {
+                _status.value = "Demo loading failed: " + (error.message ?: "Unknown")
+            }
+        }
         // Backfill stage templates for projects saved by older app versions.
         viewModelScope.launch {
             repository.projects.collect { list ->
@@ -98,8 +112,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun completeTask(id: String) {
         viewModelScope.launch {
-            repository.markTaskDone(id, true)
-            _status.value = "Task completed on this phone"
+            try {
+                _status.value = repository.markTaskDone(id, true)
+            } catch (error: Exception) {
+                _status.value = error.message ?: "Unable to complete task"
+            }
+        }
+    }
+
+    fun completeStage(projectId: String) {
+        viewModelScope.launch {
+            try {
+                _status.value = repository.markStageDone(projectId)
+            } catch (error: Exception) {
+                _status.value = error.message ?: "Unable to complete stage"
+            }
         }
     }
 
