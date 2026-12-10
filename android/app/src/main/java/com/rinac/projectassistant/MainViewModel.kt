@@ -25,6 +25,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val updates = repository.updates.stateIn(
         viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    private val _status = MutableStateFlow("Offline mode · Data stays on this phone")
+    val status: StateFlow<String> = _status.asStateFlow()
     init {
         // Fresh management pilots receive a clearly labeled synthetic portfolio.
         viewModelScope.launch {
@@ -47,8 +49,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
     }
-    private val _status = MutableStateFlow("Offline mode · Data stays on this phone")
-    val status: StateFlow<String> = _status.asStateFlow()
 
     fun exportBackup(uri: Uri) {
         viewModelScope.launch {
