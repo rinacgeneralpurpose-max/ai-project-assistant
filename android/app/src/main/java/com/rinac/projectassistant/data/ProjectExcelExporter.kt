@@ -38,10 +38,11 @@ object ProjectExcelExporter {
                tasks: List<TaskRow>, updates: List<UpdateRow>) {
         fun display(id: String): String =
             projects.firstOrNull { it.id == id }?.client ?: id
-        val projectRows = listOf(listOf("Project", "Current Stage", "Pending Tasks", "Internal ID")) +
+        val projectRows = listOf(listOf("Project", "Current Stage", "Outstanding Tasks", "Next Task", "Internal ID")) +
             projects.map { p -> listOf(p.client.ifBlank { p.name },
                 p.stage.ifBlank { "Not specified" },
-                tasks.count { it.projectId == p.id && it.status == "pending" }.toString(), p.id) }
+                tasks.count { it.projectId == p.id && it.status in setOf("pending", "queued") }.toString(),
+                tasks.firstOrNull { it.projectId == p.id && it.status == "pending" }?.title.orEmpty(), p.id) }
         val taskRows = listOf(listOf("Project", "Stage", "Task", "Due Date", "Status")) +
             tasks.map { t -> listOf(display(t.projectId), t.stage, t.title,
                 t.dueDate.orEmpty(), t.status) }
