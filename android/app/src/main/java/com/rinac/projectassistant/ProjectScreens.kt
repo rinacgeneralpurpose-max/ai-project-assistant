@@ -198,6 +198,15 @@ fun ProjectStageCard(project: ProjectRow, tasks: List<TaskRow>,
                         Text("$active to do • $done done",
                             style = MaterialTheme.typography.labelSmall, color = Subdued)
                     }
+                    if (stageOpen && project.stage == stage && !terminal) {
+                        Row(Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End) {
+                            TextButton(onClick = { stageToConfirm = true }) {
+                                Text("Mark stage complete",
+                                    style = MaterialTheme.typography.labelMedium)
+                            }
+                        }
+                    }
                     if (stageOpen) {
                         stageTasks.sortedBy { task ->
                             SalesWorkflow.templates.indexOfFirst {
@@ -228,6 +237,14 @@ fun ProjectStageCard(project: ProjectRow, tasks: List<TaskRow>,
                                         Text("Due: " + task.dueDate,
                                             color = Subdued,
                                             style = MaterialTheme.typography.labelSmall)
+                                    }
+                                }
+                                if (project.stage == stage && !terminal &&
+                                    task.status in setOf("pending", "queued") &&
+                                    !(stage == SalesWorkflow.LEAD && task.title.startsWith("Classify lead"))) {
+                                    TextButton(onClick = { taskToConfirm = task }) {
+                                        Text("Done", color = RinacGreen,
+                                            fontWeight = FontWeight.Bold)
                                     }
                                 }
                             }
@@ -264,6 +281,32 @@ fun ProjectStageCard(project: ProjectRow, tasks: List<TaskRow>,
             }
         }
     }
+    if (taskToConfirm != null) {
+        AlertDialog(onDismissRequest = { taskToConfirm = null },
+            title = { Text("Mark task complete?") },
+            text = { Text("Earlier normal steps are automatically completed and the next task becomes due. Confirmed order, PO and advance still require explicit approval.") },
+            confirmButton = { Button(onClick = {
+                val task = taskToConfirm
+                taskToConfirm = null
+                if (task != null) onCompleteTask(task.id)
+            }) { Text("Complete") } },
+            dismissButton = { TextButton(onClick = { taskToConfirm = null }) {
+                Text("Cancel")
+            } })
+    }
+    if (stageToConfirm) {
+        AlertDialog(onDismissRequest = { stageToConfirm = false },
+            title = { Text("Complete stage?") },
+            text = { Text("All prior normal tasks will be completed automatically. Lead classification, confirmed order, PO, advance and JTS still need explicit confirmation.") },
+            confirmButton = { Button(onClick = {
+                stageToConfirm = false
+                onCompleteStage(project.id)
+            }) { Text("Complete stage") } },
+            dismissButton = { TextButton(onClick = { stageToConfirm = false }) {
+                Text("Cancel")
+            } })
+    }
+
 }
 
 private fun suggestProjectName(transcript: String): String {
