@@ -1,45 +1,41 @@
-# Phase 5 — Native Android Offline-First Project Assistant
+# Rinac Project Assistant — Native Android management pilot v0.6.0
 
-This is a development prototype on the feature branch, not a production-approved application.
+This is a **debug-signed evaluation build**, not a security-certified, managed enterprise release.
 
-## Goals implemented in source
-- Kotlin / Jetpack Compose: compact home screen with New Update and expandable project → stage → task tree.
-- Room/SQLite local projects, tasks, update drafts and an idempotent outbox. Local data survives restart and is usable offline.
-- Android's installed speech recognizer invoked by New Update; user can always type. Speech recognition offline availability depends on the device/model installed. No audio recordings are saved by this app.
-- Android TextToSpeech only speaks when a recognizable Hindi female-named voice is installed; otherwise text remains visible.
-- Deterministic Hindi-English extraction of project ID, natural dates and next action, with editable confirmation.
-- Verified Google requester tokens (Credential Manager) are kept only in process memory. Cloud project cache is read from /api/activity/projects, which must be deployed alongside this app.
-- Optional, explicit queuing to the existing POST /api/activity/requests; stable UUID per local update, WorkManager network constraints and independent review.
-- No embedded PROJECT_API_KEY, no Google Sheets write endpoint and no automatic approval.
+## What is included
+- Native Kotlin / Jetpack Compose, not WebView.
+- Primary Add / Update starts a microphone recording session (up to 3 minutes; provider dependent), with partial recognition, Finish / Review / Cancel and correction.
+- Hindi/Hinglish/English recognition hints; English reviewed transcript using ML Kit translation where available.
+- Local Room database with non-destructive migration from schema 1 to schema 2.
+- Automatic internal project UUID and all 20 Lead / Opportunity / Project tasks, with stage gates (General Enquiry, Closed Lost, confirmed order + PO + advance before Project, and JTS handover).
+- Stage-aware next question and conservative extraction of labeled PO/ORIS/JTS/PSS/offer/value fields.
+- Project search, Active/Closed filters, stage/task tree, activity history, Excel report (four sheets), backup and restore through Android document picker.
+- Explicit **Load 4 sample projects** pilot tool: fictional demos only; repeated loads do not replace existing records.
+- Optional approximate 10:00 AM IST local pending-task reminder via WorkManager.
 
-## Compile
-JDK 17, Android SDK platform 35 and Gradle 8.9:
+## Data handling and limitations
+- **No Google Sign-In, company server sync or Google Sheets updates.**
+- Project records remain in the app's local SQLite database. Android/Google speech recognition **may process spoken audio online**; model download can require internet.
+- Backup JSON and exported Excel files are **not encrypted**. Protect them under the company policy.
+- Auto-backup is disabled; local app data can be lost if uninstalled. Pilot backup/restore uses explicit file selection.
+- Speech service behavior, code/date extraction and 3-minute capture must be tested on actual intended Android devices; provider hints are best effort.
+- The local rule-based stage assistant is **not a full conversational LLM**. Companywide shared visibility, centralized audit, device management, governance and production release signing are **future controlled work**.
 
-  cd android
-  gradle :app:assembleDebug :app:testDebugUnitTest
+## Build and test
+CI: `gradle :app:assembleDebug :app:testDebugUnitTest` from `android/`.
+Emulator CI: Android API 35, `connectedDebugAndroidTest` with four fictional customers through actual repository stage transitions. Unit tests cover parser, workflow, long-speech segment aggregation, structured facts, reminder time and XLSX structure.
 
-The GitHub Android CI workflow runs the same build and uploads a *debug-signed* APK artifact (not a production release) only after a successful compile. Production requires a separately verified signed release build.
+## Evaluation installation
+Application ID: `com.rinac.projectassistant.managementdemo`, version `0.6.0`.
+It installs alongside earlier previews and does **not migrate data across different application IDs**.
+Download the debug APK from this PR's successful Android GitHub Actions artifact. Keep pilot testers on company-approved devices.
 
-## Cloud integration and credentials
-The mobile app retrieves the **public** Web OAuth client ID from /api/activity/config and requests a Google ID token using Android Credential Manager. The Google Cloud project may also need an Android OAuth client configured with the package name and release/debug signing SHA-1. Actual sign-in must be tested on an Android device. Never embed service account credentials or the dashboard's PROJECT_API_KEY.
+## Suggested field acceptance
+1. Load synthetic demo; verify 4 projects and 80 seeded tasks, stage spread and history.
+2. Speak 60-90 seconds with pauses; verify no truncation and accurate English review.
+3. Check project match/new lead; verify scope, next question and gated transitions.
+4. Export XLSX, backup JSON, restore without overwriting data.
+5. Opt in to 10 AM IST reminder and verify arrival (Android may defer).
+6. Measure mean/median update time, transcript corrections and crash rate before approval.
 
-Render must deploy the restricted GET /api/activity/projects before project synchronization can work. A fresh offline installation has no existing Project Master cache; user can add local-only projects/tasks. Sign-in is required for remote sync; queued drafts remain on the phone until verified requester authentication succeeds.
-
-## Known limits / remaining acceptance gates
-- Android offline Room storage uses the application's private SQLite database, not SQLCipher encryption yet. Local device security/at-rest encryption and account-bound cache controls require review before production rollout; auto-backup is disabled.
-- Google's installed speech engine may require internet; fully offline Hindi/English dictation needs validated on-device language packs or optional Vosk integration and device testing.
-- Local task completion and local-only project creation are not sent to the server because the existing backend only accepts approved Project Master field changes. No app-only task edit is silently represented as server-approved.
-- Submitted updates should refresh final review states by the authenticated queue; cloud statuses remain server authoritative.
-- Backend's Project Master does not have a dedicated Task/Stage table. The task tree initially maps the existing Next Action into a pending task; additional tasks exist locally until a reviewed task-specific sync contract is approved.
-- An unclear or multiple-project phrase requires selecting a cached project before saving. Never fabricate IDs.
-- Android CI / physical-device smoke tests must pass; there has been no real APK install or live device test at source-commit time.
-- Google Sheets production writing remains OFF. Reviewer and requester are independent accounts.
-
-## Acceptance manual sequence
-1. Build APK; install on Android 8+.
-2. Airplane mode: add a project and task; reopen app; confirm they are still present.
-3. Tap New Update; dictate or type "Project ID 1, next meeting 20 December 2026"; preview exact project/date.
-4. Save on phone, check outbox indicator; offline edits survive restart.
-5. Sign in with a verified requester; sync only after endpoint is deployed and role returned.
-6. Confirm one PostgreSQL pending-review ID; separate reviewer approves through existing web UI.
-7. Ensure no Google Sheets change and no unauthorized or duplicated submissions.
+Release-governance decisions should be based on test evidence, not simulated demo figures.
