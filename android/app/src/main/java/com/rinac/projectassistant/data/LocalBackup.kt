@@ -97,7 +97,7 @@ object LocalBackup {
             val item = tasks.getJSONObject(i)
             val status = item.getString("status")
             require(status in setOf("pending", "locked", "complete",
-                "not_applicable", "closed")) { "Invalid task status" }
+                "not_applicable", "queued", "closed")) { "Invalid task status" }
             TaskRow(
                 id = item.getString("id").also { require(it.length in 1..200) },
                 projectId = item.getString("projectId").also { require(it.length in 1..150) },
