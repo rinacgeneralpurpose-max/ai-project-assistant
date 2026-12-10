@@ -50,6 +50,9 @@ class ExtendedVoiceCapture(private val activity: Activity) : RecognitionListener
 
     var ui by mutableStateOf(VoiceCaptureUiState())
         private set
+    fun elapsedSeconds(): Int = if (startedAt == 0L) 0 else
+        ((SystemClock.elapsedRealtime() - startedAt) / 1000L).toInt().coerceIn(0, 180)
+
     var onComplete: (String) -> Unit = {}
     var onFailure: (String) -> Unit = {}
 
