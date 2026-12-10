@@ -205,80 +205,63 @@ class ProjectRepository(context: Context) {
         else "Prior tasks completed; confirmation required for: " + next.title
     }
 
-    /** Updates both activity history and predefined stage tasks in one local transaction. */
+    /** Save reviewed speech and move the next sequential reminder atomically. */
     suspend fun saveUpdate(parsed: ParsedUpdate, selectedProjectId: String,
                            queueForReview: Boolean = false, completedTaskId: String? = null,
                            rawSpeech: String = "") {
-        require(!queueForReview) { "Cloud sync is disabled" }
+        require(!queueForReview) { "Cloud sync disabled" }
         require(parsed.original.isNotBlank() && parsed.original.length <= 4000)
         db.withTransaction {
-            val old = requireNotNull(dao.getProject(selectedProjectId)) { "Unknown project" }
-            val currentStage = old.stage.ifBlank { SalesWorkflow.LEAD }
-            ensureTemplate(selectedProjectId, currentStage)
-            val currentTasks = dao.getProjectTasks(selectedProjectId)
-            val completedCodes = SalesWorkflow.templates.filter { template ->
-                currentTasks.any { it.id == taskKey(selectedProjectId, template.stage, template.index) &&
+            val old = requireNotNull(dao.getProject(selectedProjectId))
+            val stage = old.stage.ifBlank { SalesWorkflow.LEAD }
+            ensureTemplate(selectedProjectId, stage)
+            val previous = dao.getProjectTasks(selectedProjectId)
+            val verified = SalesWorkflow.templates.filter { template ->
+                previous.any { it.id == taskKey(selectedProjectId, template.stage, template.index) &&
                     it.status == "complete" }
             }.map { it.stage to it.index }.toSet()
-            val decision = SalesWorkflow.interpret(parsed.original, currentStage, completedCodes)
-            val nextStage = decision.nextStage ?: currentStage
-            val extracted = StructuredFields.extract(parsed.original)
+            val decision = SalesWorkflow.interpret(parsed.original, stage, verified)
+            val nextStage = decision.nextStage ?: stage
+            val fields = StructuredFields.extract(parsed.original)
             dao.putUpdate(UpdateRow(UUID.randomUUID().toString(), selectedProjectId,
                 parsed.original, parsed.dueDate, parsed.nextAction,
-                rawSpeech = rawSpeech.take(4000),
-                factsJson = JSONObject(extracted).toString()))
-            dao.putProject(old.copy(stage = nextStage, updatedAt = System.currentTimeMillis()))
-
-            for (code in decision.complete) {
-                val id = taskKey(selectedProjectId, code.first, code.second)
-                val row = dao.getTask(id) ?: continue
-                if (row.status != "locked") dao.putTask(row.copy(status = "complete",
-                    updatedAt = System.currentTimeMillis()))
-            }
-            for (code in decision.skip) {
-                val id = taskKey(selectedProjectId, code.first, code.second)
-                val row = dao.getTask(id) ?: continue
-                if (row.status != "locked") dao.putTask(row.copy(status = "not_applicable",
-                    updatedAt = System.currentTimeMillis()))
-            }
-            // Only explicitly matched, same-stage, non-gateway manual completion.
+                rawSpeech = rawSpeech.take(4000), factsJson = JSONObject(fields).toString()))
+            val explicit = decision.complete.filter { it.first == stage }.map { it.second }
+                .toMutableSet()
             if (completedTaskId != null) {
-                val task = dao.getTask(completedTaskId)
-                val gate = task?.title in listOf("Order received or lost",
-                    "Purchase receipt", "Order advance payment receipt",
-                    "Classify lead: opportunity or general enquiry", "Obtain JTS number (project ID)")
-                if (task != null && !gate && task.projectId == selectedProjectId &&
-                    task.stage == currentStage && task.status == "pending") {
-                    dao.putTask(task.copy(status = "complete", updatedAt = System.currentTimeMillis()))
+                val row = previous.firstOrNull { it.id == completedTaskId &&
+                    it.stage == stage }
+                val index = row?.let { item ->
+                    SalesWorkflow.templates.firstOrNull {
+                        it.stage == stage && it.title == item.title
+                    }?.index
                 }
+                if (index != null && !(stage == SalesWorkflow.LEAD && index == 5))
+                    explicit.add(index)
             }
-            if (nextStage == SalesWorkflow.OPPORTUNITY || nextStage == SalesWorkflow.PROJECT) {
-                val entering = nextStage
-                SalesWorkflow.templates.filter { it.stage == entering }.forEach { template ->
-                    val row = dao.getTask(taskKey(selectedProjectId, template.stage, template.index))
-                    if (row != null && row.status == "locked") {
-                        dao.putTask(row.copy(status = "pending",
+            val wholeStage = Regex(
+                "(?i)(lead|enquiry|opportunity|project|current)\\s+stage\\s+(?:is\\s+)?(?:completed|complete|done|finished)"
+            ).containsMatchIn(parsed.original) ||
+                (nextStage != stage && nextStage !in setOf(SalesWorkflow.LOST, SalesWorkflow.GENERAL))
+            if (stage !in SequentialTaskFlow.terminal) {
+                progressStage(selectedProjectId, stage, explicit, wholeStage)
+                decision.skip.filter { it.first == stage }.forEach { code ->
+                    val row = dao.getTask(taskKey(selectedProjectId, stage, code.second))
+                    if (row != null && row.status !in setOf("locked", "closed")) {
+                        dao.putTask(row.copy(status = "not_applicable",
                             updatedAt = System.currentTimeMillis()))
                     }
                 }
-                // Order, PO and advance provided by the same utterance should persist.
-                decision.complete.filter { it.first == nextStage ||
-                    (nextStage == SalesWorkflow.PROJECT && it.first == SalesWorkflow.OPPORTUNITY) }
-                    .forEach { code ->
-                        val id = taskKey(selectedProjectId, code.first, code.second)
-                        val task = dao.getTask(id)
-                        if (task != null) dao.putTask(task.copy(status = "complete",
-                            updatedAt = System.currentTimeMillis()))
-                    }
+                if (nextStage == stage) progressStage(selectedProjectId, stage)
             }
-            // Terminal paths permanently close outstanding tasks. Historical activities remain.
-            if (nextStage in listOf(SalesWorkflow.GENERAL, SalesWorkflow.LOST, SalesWorkflow.HANDOVER)) {
-                dao.getProjectTasks(selectedProjectId).filter {
-                    it.status == "pending" || it.status == "locked"
-                }.forEach { task ->
-                    dao.putTask(task.copy(status = "closed", updatedAt = System.currentTimeMillis()))
-                }
+            dao.putProject(old.copy(stage = nextStage,
+                updatedAt = System.currentTimeMillis()))
+            if (nextStage != stage) {
+                if (nextStage in setOf(SalesWorkflow.OPPORTUNITY, SalesWorkflow.PROJECT)) {
+                    activateStage(selectedProjectId, nextStage)
+                } else closeRemaining(selectedProjectId)
             }
         }
     }
+
 }
