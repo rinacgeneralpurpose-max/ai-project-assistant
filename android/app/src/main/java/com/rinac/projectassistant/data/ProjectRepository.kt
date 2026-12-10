@@ -4,6 +4,8 @@ import android.content.Context
 import androidx.room.withTransaction
 import com.rinac.projectassistant.core.ParsedUpdate
 import com.rinac.projectassistant.core.SalesWorkflow
+import com.rinac.projectassistant.core.StructuredFields
+import org.json.JSONObject
 import kotlinx.coroutines.flow.Flow
 import java.util.UUID
 
@@ -138,7 +140,8 @@ class ProjectRepository(context: Context) {
 
     /** Updates both activity history and predefined stage tasks in one local transaction. */
     suspend fun saveUpdate(parsed: ParsedUpdate, selectedProjectId: String,
-                           queueForReview: Boolean = false, completedTaskId: String? = null) {
+                           queueForReview: Boolean = false, completedTaskId: String? = null,
+                           rawSpeech: String = "") {
         require(!queueForReview) { "Cloud sync is disabled" }
         require(parsed.original.isNotBlank() && parsed.original.length <= 4000)
         db.withTransaction {
@@ -152,8 +155,11 @@ class ProjectRepository(context: Context) {
             }.map { it.stage to it.index }.toSet()
             val decision = SalesWorkflow.interpret(parsed.original, currentStage, completedCodes)
             val nextStage = decision.nextStage ?: currentStage
+            val extracted = StructuredFields.extract(parsed.original)
             dao.putUpdate(UpdateRow(UUID.randomUUID().toString(), selectedProjectId,
-                parsed.original, parsed.dueDate, parsed.nextAction))
+                parsed.original, parsed.dueDate, parsed.nextAction,
+                rawSpeech = rawSpeech.take(4000),
+                factsJson = JSONObject(extracted).toString()))
             dao.putProject(old.copy(stage = nextStage, updatedAt = System.currentTimeMillis()))
 
             for (code in decision.complete) {
