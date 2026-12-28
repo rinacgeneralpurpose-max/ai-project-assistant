@@ -103,14 +103,23 @@ object SpokenDateParser {
     private val monthsPattern = months.keys.sortedByDescending { it.length }
         .joinToString("|") { Regex.escape(it) }
     private val named = Regex(
-        """(?iu)(\d{1,2}|बीस|पंद्रह|पन्द्रह|सोलह|चौदह|दस|twentieth|fifteenth|sixteenth|first)\s+(?:of\s+)?($monthsPattern)\s*,?\s*(20\d{2})"""
+        """(?iu)(\d{1,2}(?:st|nd|rd|th)?|बीस|पंद्रह|पन्द्रह|सोलह|चौदह|दस|twentieth|fifteenth|sixteenth|first)\s+(?:of\s+)?($monthsPattern)\s*,?\s*(20\d{2})"""
     )
     private val monthFirst = Regex(
-        """(?iu)($monthsPattern)\s+(\d{1,2})\s*,?\s*(20\d{2})"""
+        """(?iu)($monthsPattern)\s+(\d{1,2}(?:st|nd|rd|th)?)\s*,?\s*(20\d{2})"""
     )
     private val numeric = Regex("""\b(\d{1,2})[/.-](\d{1,2})[/.-](20\d{2})\b""")
     private val iso = Regex("""\b(20\d{2})-(\d{1,2})-(\d{1,2})\b""")
-    private val ranges = Regex("""(?iu)\b\d{1,2}\s*(?:-|–|—|to|and|से|और)\s*\d{1,2}\b""")
+    private val ranges = Regex(
+        """(?iu)(?:\b\d{1,2}(?:st|nd|rd|th)?\s*(?:-|–|—|to|and|से|और)\s*\d{1,2}(?:st|nd|rd|th)?\s+(?:of\s+)?($monthsPattern)\b""" +
+        """|\b($monthsPattern)\s+\d{1,2}(?:st|nd|rd|th)?\s*(?:-|–|—|to|and|से|और)\s*\d{1,2}(?:st|nd|rd|th)?\b""" +
+        """|\b\d{1,2}/\d{1,2}/20\d{2}\s*(?:-|–|—|to|and|से|और)\s*\d{1,2}/\d{1,2}/20\d{2}\b)"""
+    )
+
+    private fun parseDayToken(raw: String): Int? {
+        val cleaned = raw.lowercase(Locale.ROOT).replace(Regex("(?:st|nd|rd|th)$"), "")
+        return cleaned.toIntOrNull() ?: days[cleaned]
+    }
 
     fun extract(text: String): Result {
         val normalized = buildString {
@@ -134,13 +143,14 @@ object SpokenDateParser {
             add(it.groupValues[1].toInt(), it.groupValues[2].toInt(), it.groupValues[3].toInt())
         }
         named.findAll(normalized).forEach {
-            val d = it.groupValues[1].toIntOrNull() ?: days[it.groupValues[1].lowercase(Locale.ROOT)]
+            val d = parseDayToken(it.groupValues[1])
             val m = months[it.groupValues[2].lowercase(Locale.ROOT)]
             if (d == null || m == null) invalid = true else add(d, m, it.groupValues[3].toInt())
         }
         monthFirst.findAll(normalized).forEach {
             val m = months[it.groupValues[1].lowercase(Locale.ROOT)]
-            if (m == null) invalid = true else add(it.groupValues[2].toInt(), m, it.groupValues[3].toInt())
+            val d = parseDayToken(it.groupValues[2])
+            if (d == null || m == null) invalid = true else add(d, m, it.groupValues[3].toInt())
         }
         val result = dates.singleOrNull()?.format(formatter)
         return Result(if (invalid) null else result, invalid || dates.size > 1)

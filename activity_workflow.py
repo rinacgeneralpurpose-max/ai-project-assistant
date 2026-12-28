@@ -51,16 +51,16 @@ class ActivityWorkflow:
                for value in changes.values()):
             raise ValueError("Invalid change values")
         if changes.get("Next Due Date"):
-            parsed = False
+            parsed_date = None
             for fmt in ("%d/%m/%Y", "%d-%m-%Y", "%Y-%m-%d"):
                 try:
-                    datetime.strptime(changes["Next Due Date"], fmt)
-                    parsed = True
+                    parsed_date = datetime.strptime(changes["Next Due Date"], fmt)
                     break
                 except ValueError:
                     pass
-            if not parsed:
+            if parsed_date is None:
                 raise ValueError("Next Due Date must be a valid DD/MM/YYYY or YYYY-MM-DD date")
+            changes = {**changes, "Next Due Date": parsed_date.strftime("%d/%m/%Y")}
         return project_id.strip(), transcript.strip(), changes
 
     def submit(self, identity, payload):

@@ -2,10 +2,13 @@
 import os
 from collections import Counter
 from datetime import date, datetime
+from zoneinfo import ZoneInfo
 from google.auth import default
 from google.auth.transport.requests import AuthorizedSession
 from projects_readonly import get_projects
 from sheets_readonly import REQUIRED, SCOPE
+
+IST = ZoneInfo("Asia/Kolkata")
 
 def _read_tab(name):
     sheet_id = os.environ.get("GOOGLE_SHEET_ID")
@@ -53,7 +56,7 @@ def dashboard():
         offset += len(page["projects"])
         if offset >= page["total"] or not page["projects"]:
             break
-    today = date.today()
+    today = datetime.now(IST).date()
     stages = Counter((p["Current Stage"].strip() or "Unspecified") for p in records)
     statuses = Counter((p["Opportunity Status"].strip() or "Unspecified") for p in records)
     overdue = []

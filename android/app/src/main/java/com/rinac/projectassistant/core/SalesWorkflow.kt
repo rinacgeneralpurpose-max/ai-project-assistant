@@ -36,15 +36,27 @@ object SalesWorkflow {
         Template(PROJECT, 4, "Track ORIS approval"),
         Template(PROJECT, 5, "Obtain JTS number (project ID)")
     )
-    private val completed = listOf("received", "done", "completed", "finished",
-        "submitted", "sent", "approved", "responded", "visited", "confirmed",
-        "finalized", "generated", "collected", "shared", "defined", "set",
+    private val completedLatin = listOf(
+        "received", "done", "completed", "finished", "submitted", "sent",
+        "approved", "responded", "visited", "confirmed", "finalized",
+        "generated", "collected", "shared", "defined", "set"
+    )
+    private val completedDevanagari = listOf(
         "हो गया", "मिल गया", "कर दिया", "भेज दिया", "किया",
-        "मिल गई", "हो गई", "आ गया", "आ गई", "प्राप्त")
+        "मिल गई", "हो गई", "आ गया", "आ गई", "प्राप्त"
+    )
+    private val completedLatinRegex = Regex(
+        """(?i)\b(?:${completedLatin.joinToString("|") { Regex.escape(it) }})\b"""
+    )
+    private val negationRegex = Regex(
+        """(?i)(?:\b(?:not|yet|pending|never|no|none|neither|without|cannot|didn't|didnt|haven't|havent|hasn't|hasnt|isn't|isnt|wasn't|wasnt|won't|wont|can't|cant|couldn't|shouldn't|wouldn't|doesn't|don't)\b|अभी नहीं|नहीं मिला|नहीं हुआ|नहीं हुई|नहीं आया|नहीं आई|बाकी|रुका|पेंडिंग)"""
+    )
     private fun hasAny(text: String, vararg terms: String): Boolean =
         terms.any { text.contains(it, ignoreCase = true) }
-    private fun isAffirmative(text: String): Boolean = completed.any { text.contains(it, ignoreCase = true) } &&
-        !hasAny(text, "not ", "not yet", "pending", "अभी नहीं", "नहीं मिला", "नहीं हुआ", "बाकी", "रुका")
+    private fun isAffirmative(text: String): Boolean =
+        (completedLatinRegex.containsMatchIn(text) ||
+            completedDevanagari.any { text.contains(it, ignoreCase = true) }) &&
+            !negationRegex.containsMatchIn(text)
 
     data class Decision(
         val nextStage: String?,

@@ -5,6 +5,7 @@ Project Master edits use one Sheets spreadsheets.batchUpdate request.
 """
 import os
 from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
 from urllib.parse import quote
 
 from projects_readonly import HEADERS
@@ -12,6 +13,7 @@ from sheets_readonly import REQUIRED
 from activity_write_security import (dedicated_writer_session, target_sheet,
                                      require_write_permission, project_allowlist)
 
+IST = ZoneInfo("Asia/Kolkata")
 ALLOWED_FIELDS = ("Current Stage", "Opportunity Status", "Latest Update",
                   "Next Action", "Next Due Date")
 
@@ -137,12 +139,12 @@ class ActivitySheetWriter:
             }})
         now = datetime.now(timezone.utc).isoformat()
         # This is system metadata, not a client-editable field. Keep the
-        # dashboard's Last Updated column consistent with the applied activity.
+        # dashboard's Last Updated column consistent in IST with the applied activity.
         requests.append({"updateCells": {
             "start": {"sheetId": project, "rowIndex": row_number - 1,
                       "columnIndex": HEADERS.index("Last Updated")},
             "rows": [{"values": [{"userEnteredValue": {
-                "stringValue": datetime.now(timezone.utc).strftime("%d/%m/%Y")
+                "stringValue": datetime.now(IST).strftime("%d/%m/%Y")
             }}]}],
             "fields": "userEnteredValue"
         }})

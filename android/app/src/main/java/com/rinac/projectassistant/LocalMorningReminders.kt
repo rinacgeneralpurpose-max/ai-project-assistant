@@ -89,7 +89,7 @@ object LocalMorningReminders {
         val tapIntent = PendingIntent.getActivity(context, 10, launch,
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val notification = NotificationCompat.Builder(context, CHANNEL)
-            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setSmallIcon(R.drawable.ic_stat_r_assist)
             .setContentTitle("R-assist • Next tasks")
             .setContentText("$pending pending tasks across $projects projects")
             .setStyle(NotificationCompat.BigTextStyle().bigText(

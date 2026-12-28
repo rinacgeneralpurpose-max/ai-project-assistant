@@ -11,7 +11,8 @@ class ProjectExcelExporterTest {
         val task = TaskRow("task-1", project.id, "Call customer", "Quotation",
             "2026-12-08", "pending")
         val update = UpdateRow("update-1", project.id, "Quotation sent",
-            "2026-12-08", "Call customer")
+            "2026-12-08", "Call customer", createdAt = 1766912400000L, // 2025-12-28 14:30 IST
+            factsJson = """{"PO Number":"PO-101"}""")
         val out = ByteArrayOutputStream()
         ProjectExcelExporter.export(out, listOf(project), listOf(task), listOf(update))
         assertTrue(out.size() > 1000)
@@ -26,8 +27,12 @@ class ProjectExcelExporterTest {
         assertTrue(files.containsKey("xl/worksheets/sheet1.xml"))
         assertTrue(files.containsKey("xl/worksheets/sheet2.xml"))
         assertTrue(files.containsKey("xl/worksheets/sheet3.xml"))
+        assertTrue(files.containsKey("xl/worksheets/sheet4.xml"))
         assertTrue(files.getValue("xl/worksheets/sheet1.xml").contains("Sun Pharma"))
         assertTrue(files.getValue("xl/worksheets/sheet2.xml").contains("Call customer"))
         assertTrue(files.getValue("xl/worksheets/sheet3.xml").contains("Quotation sent"))
+        assertTrue(files.getValue("xl/worksheets/sheet3.xml").contains("IST"))
+        assertFalse(files.getValue("xl/worksheets/sheet3.xml").contains("1766912400000"))
+        assertTrue(files.getValue("xl/worksheets/sheet4.xml").contains("PO-101"))
     }
 }
