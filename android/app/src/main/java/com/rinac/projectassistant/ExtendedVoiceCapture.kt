@@ -14,6 +14,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.rinac.projectassistant.core.VoiceTranscriptAccumulator
+import com.rinac.projectassistant.core.VoiceTranscriptHelpers
 
 data class VoiceCaptureUiState(
     val recording: Boolean = false,
@@ -21,7 +22,8 @@ data class VoiceCaptureUiState(
     val transcript: String = "",
     val partial: String = "",
     val message: String = "Ready to record",
-    val elapsedSeconds: Int = 0
+    val elapsedSeconds: Int = 0,
+    val audioLevel: Float = 0f
 )
 
 /**
@@ -33,7 +35,11 @@ data class VoiceCaptureUiState(
  * Audio is never recorded to local files or sent to the app's own backend.
  */
 class ExtendedVoiceCapture(private val activity: Activity) : RecognitionListener {
-    companion object { const val MAX_DURATION_MS = 180_000L }
+    companion object {
+        const val MAX_DURATION_MS = 180_000L
+        fun isOnDeviceAvailable(activity: Activity): Boolean =
+            Build.VERSION.SDK_INT >= 31 && SpeechRecognizer.isOnDeviceRecognitionAvailable(activity)
+    }
     private val handler = Handler(Looper.getMainLooper())
     private val accumulator = VoiceTranscriptAccumulator()
     private var speechRecognizer: SpeechRecognizer? = null
@@ -56,6 +62,13 @@ class ExtendedVoiceCapture(private val activity: Activity) : RecognitionListener
     var onComplete: (String) -> Unit = {}
     var onFailure: (String) -> Unit = {}
 
+    private fun createRecognizer() {
+        releaseRecognizer()
+        speechRecognizer = SpeechRecognizer.createSpeechRecognizer(activity).apply {
+            setRecognitionListener(this@ExtendedVoiceCapture)
+        }
+    }
+
     fun begin(locale: String, hints: List<String>): Boolean {
         if (destroyed || enabled || stopping) return false
         if (!SpeechRecognizer.isRecognitionAvailable(activity)) {
@@ -65,15 +78,12 @@ class ExtendedVoiceCapture(private val activity: Activity) : RecognitionListener
         return try {
             accumulator.clear()
             language = locale
-            vocabulary = hints.filter(String::isNotBlank).distinct().take(60)
+            vocabulary = VoiceTranscriptHelpers.cleanBiasingVocabulary(hints)
             startedAt = SystemClock.elapsedRealtime()
             enabled = true
             stopping = false
             restarts = 0
-            speechRecognizer?.destroy()
-            speechRecognizer = SpeechRecognizer.createSpeechRecognizer(activity).apply {
-                setRecognitionListener(this@ExtendedVoiceCapture)
-            }
+            createRecognizer()
             ui = VoiceCaptureUiState(recording = true, message = "Listening • Speak naturally")
             val timeout = Runnable { if (enabled) finish() }
             maxTimeRunnable = timeout
@@ -88,11 +98,19 @@ class ExtendedVoiceCapture(private val activity: Activity) : RecognitionListener
         }
     }
 
-    private fun startSegment() {
+    private fun startSegment(recreateEngine: Boolean = false) {
         if (!enabled || stopping || destroyed) return
         if (SystemClock.elapsedRealtime() - startedAt >= MAX_DURATION_MS) {
             finish()
             return
+        }
+        if (recreateEngine || speechRecognizer == null) {
+            try {
+                createRecognizer()
+            } catch (_: Exception) {
+                finishWithError("Unable to restart speech service on this device.")
+                return
+            }
         }
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,
@@ -100,12 +118,12 @@ class ExtendedVoiceCapture(private val activity: Activity) : RecognitionListener
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, language)
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, language)
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
+            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
             putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, false)
             // Hints only: recognizers are allowed to ignore these values.
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 12000L)
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 6500L)
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 3500L)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 15000L)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 7500L)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 4000L)
             if (Build.VERSION.SDK_INT >= 33) {
                 putStringArrayListExtra(RecognizerIntent.EXTRA_BIASING_STRINGS,
                     ArrayList(vocabulary))
@@ -120,17 +138,18 @@ class ExtendedVoiceCapture(private val activity: Activity) : RecognitionListener
         }
         try {
             ui = ui.copy(processing = false, partial = "",
-                message = "Listening • Tap Finish when done", recording = true)
+                message = "Listening • Tap Finish when done", recording = true,
+                elapsedSeconds = elapsedSeconds())
             speechRecognizer?.startListening(intent)
         } catch (_: Exception) {
             finishWithError("Unable to continue recognition on this device.")
         }
     }
 
-    private fun requestRestart(delayMs: Long = 300L) {
+    private fun requestRestart(delayMs: Long = 120L, recreateEngine: Boolean = false) {
         if (!enabled || stopping || destroyed) return
         restartRunnable?.let(handler::removeCallbacks)
-        restartRunnable = Runnable { startSegment() }.also {
+        restartRunnable = Runnable { startSegment(recreateEngine) }.also {
             handler.postDelayed(it, delayMs)
         }
     }
@@ -140,7 +159,7 @@ class ExtendedVoiceCapture(private val activity: Activity) : RecognitionListener
         enabled = false
         stopping = true
         cancelTimeouts()
-        ui = ui.copy(recording = false, processing = true,
+        ui = ui.copy(recording = false, processing = true, audioLevel = 0f,
             message = "Finishing transcript…")
         try { speechRecognizer?.stopListening() }
         catch (_: Exception) { deliver() }
@@ -169,11 +188,11 @@ class ExtendedVoiceCapture(private val activity: Activity) : RecognitionListener
     }
 
     private fun consume(results: Bundle?) {
-        val final = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-            ?.firstOrNull(String::isNotBlank)
+        val candidates = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION).orEmpty()
+        val final = VoiceTranscriptHelpers.selectBestCandidate(candidates, vocabulary)
         if (!final.isNullOrBlank()) accumulator.addFinal(final)
         else if (stopping && ui.partial.isNotBlank()) accumulator.addFinal(ui.partial)
-        ui = ui.copy(transcript = accumulator.text, partial = "")
+        ui = ui.copy(transcript = accumulator.text, partial = "", elapsedSeconds = elapsedSeconds())
     }
 
     private fun deliver() {
@@ -191,9 +210,9 @@ class ExtendedVoiceCapture(private val activity: Activity) : RecognitionListener
     private fun finishWithError(message: String) {
         enabled = false
         stopping = true
-        ui = ui.copy(message = message, recording = false)
-        // Preserve any already finalized phrases, including on network errors.
-        if (accumulator.isEmpty && ui.partial.isNotBlank()) accumulator.addFinal(ui.partial)
+        ui = ui.copy(message = message, recording = false, audioLevel = 0f)
+        // Always preserve any in-flight partial speech, even when earlier segments exist.
+        if (ui.partial.isNotBlank()) accumulator.addFinal(ui.partial)
         if (accumulator.isEmpty) {
             stopping = false
             cancelTimeouts()
@@ -217,15 +236,20 @@ class ExtendedVoiceCapture(private val activity: Activity) : RecognitionListener
     }
 
     override fun onReadyForSpeech(params: Bundle?) {
-        ui = ui.copy(message = "Listening • Tap Finish when done")
+        ui = ui.copy(message = "Listening • Tap Finish when done", elapsedSeconds = elapsedSeconds())
     }
     override fun onBeginningOfSpeech() {
-        ui = ui.copy(message = "Speech detected • Keep talking")
+        ui = ui.copy(message = "Speech detected • Keep talking", elapsedSeconds = elapsedSeconds())
     }
-    override fun onRmsChanged(rmsdB: Float) = Unit
+    override fun onRmsChanged(rmsdB: Float) {
+        if (!enabled) return
+        // Normalize typical SpeechRecognizer RMS range (-2..10 dB) into 0..1.
+        val normalized = ((rmsdB + 2f) / 12f).coerceIn(0f, 1f)
+        ui = ui.copy(audioLevel = normalized)
+    }
     override fun onBufferReceived(buffer: ByteArray?) = Unit
     override fun onEndOfSpeech() {
-        ui = ui.copy(message = "Processing phrase • Mic will resume")
+        ui = ui.copy(message = "Processing phrase • Mic will resume", audioLevel = 0f)
     }
 
     override fun onError(error: Int) {
@@ -235,14 +259,19 @@ class ExtendedVoiceCapture(private val activity: Activity) : RecognitionListener
             return
         }
         if (!enabled) return
-        ui = ui.copy(partial = "")
+        if (ui.partial.isNotBlank()) {
+            accumulator.addFinal(ui.partial)
+            ui = ui.copy(transcript = accumulator.text, partial = "")
+        } else {
+            ui = ui.copy(partial = "")
+        }
         when (error) {
             SpeechRecognizer.ERROR_NO_MATCH,
-            SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> requestRestart(250L)
+            SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> requestRestart(120L)
             SpeechRecognizer.ERROR_RECOGNIZER_BUSY,
             SpeechRecognizer.ERROR_CLIENT -> {
                 restarts++
-                if (restarts <= 3) requestRestart(900L)
+                if (restarts <= 3) requestRestart(650L, recreateEngine = true)
                 else finishWithError("Speech engine is busy. Partial speech was retained.")
             }
             SpeechRecognizer.ERROR_NETWORK,
@@ -261,7 +290,7 @@ class ExtendedVoiceCapture(private val activity: Activity) : RecognitionListener
         else if (enabled) {
             restarts = 0
             ui = ui.copy(message = "Phrase saved • Continuing to listen")
-            requestRestart(350L)
+            requestRestart(120L)
         }
     }
 

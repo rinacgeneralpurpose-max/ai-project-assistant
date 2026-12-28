@@ -93,6 +93,18 @@ fun VoiceCapturePanel(recorder: ExtendedVoiceCapture, onStop: () -> Unit,
                     style = MaterialTheme.typography.bodyMedium)
                 LinearProgressIndicator(progress = { seconds / 180f },
                     modifier = Modifier.fillMaxWidth())
+                if (state.recording) {
+                    Row(verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Mic level", style = MaterialTheme.typography.labelSmall,
+                            color = Subdued)
+                        LinearProgressIndicator(
+                            progress = { state.audioLevel },
+                            modifier = Modifier.weight(1f).height(6.dp),
+                            color = if (state.audioLevel > 0.15f) RinacGreen else Subdued
+                        )
+                    }
+                }
                 Text("Pause naturally. The microphone resumes for the next phrase. " +
                     "Tap Finish & Review when you are done.",
                     style = MaterialTheme.typography.bodySmall, color = Subdued)

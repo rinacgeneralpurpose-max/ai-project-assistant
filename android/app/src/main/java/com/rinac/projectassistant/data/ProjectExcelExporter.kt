@@ -1,12 +1,22 @@
 package com.rinac.projectassistant.data
 
 import java.io.OutputStream
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import org.json.JSONObject
 
 /** Writes a genuine Office Open XML workbook without network or dependencies. */
 object ProjectExcelExporter {
+    private val istZone: ZoneId = ZoneId.of("Asia/Kolkata")
+    private val timestampFormatter: DateTimeFormatter =
+        DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm 'IST'").withZone(istZone)
+
+    private fun formatTimestamp(epochMillis: Long): String =
+        if (epochMillis <= 0L) "" else timestampFormatter.format(Instant.ofEpochMilli(epochMillis))
+
     private fun safe(value: String): String = value.replace("&", "&amp;")
         .replace("<", "&lt;").replace(">", "&gt;")
         .replace("\"", "&quot;").replace("'", "&apos;")
@@ -48,12 +58,12 @@ object ProjectExcelExporter {
                 t.dueDate.orEmpty(), t.status) }
         val updateRows = listOf(listOf("Project", "Update", "Next Action", "Next Due", "Created At")) +
             updates.map { u -> listOf(display(u.projectId), u.transcript,
-                u.proposedAction.orEmpty(), u.proposedDue.orEmpty(), u.createdAt.toString()) }
+                u.proposedAction.orEmpty(), u.proposedDue.orEmpty(), formatTimestamp(u.createdAt)) }
         val fieldRows = listOf(listOf("Project", "Field", "Extracted Value", "Recorded At")) +
             updates.flatMap { u ->
                 val json = try { JSONObject(u.factsJson) } catch (_: Exception) { JSONObject() }
                 json.keys().asSequence().map { key ->
-                    listOf(display(u.projectId), key, json.optString(key), u.createdAt.toString())
+                    listOf(display(u.projectId), key, json.optString(key), formatTimestamp(u.createdAt))
                 }.toList()
             }
         val sheets = listOf("Projects" to projectRows, "Tasks" to taskRows,

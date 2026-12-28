@@ -42,10 +42,36 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 _status.value = "Demo loading failed: " + (error.message ?: "Unknown")
             }
         }
-        // Backfill stage templates for projects saved by older app versions.
+        // Backfill stage templates once per (projectId, stage) instead of on every emission.
         viewModelScope.launch {
+            val initialized = mutableMapOf<String, String>()
             repository.projects.collect { list ->
-                list.forEach { repository.ensureProjectTemplate(it.id) }
+                list.forEach { project ->
+                    if (initialized[project.id] != project.stage) {
+                        repository.ensureProjectTemplate(project.id)
+                        initialized[project.id] = project.stage
+                    }
+                }
+            }
+        }
+    }
+
+    fun exportExcel(uri: Uri) {
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    val context: Application = getApplication()
+                    val stream = context.contentResolver.openOutputStream(uri)
+                        ?: error("Unable to open selected file location")
+                    stream.use {
+                        com.rinac.projectassistant.data.ProjectExcelExporter.export(
+                            it, projects.value, allTasks.value, updates.value
+                        )
+                    }
+                }
+                _status.value = "Excel saved: Projects, Tasks, History and Extracted Fields."
+            } catch (error: Exception) {
+                _status.value = "Excel export failed: " + (error.message ?: "Storage error")
             }
         }
     }

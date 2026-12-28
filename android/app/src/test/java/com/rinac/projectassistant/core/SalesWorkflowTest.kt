@@ -88,4 +88,25 @@ class SalesWorkflowTest {
         assertTrue(result.complete.contains(SalesWorkflow.OPPORTUNITY to 4))
         assertFalse(result.complete.contains(SalesWorkflow.OPPORTUNITY to 1))
     }
+
+    @Test fun substringWordsDoNotTriggerFalseCompletions() {
+        val result = SalesWorkflow.interpret(
+            "expected closing date reset, quotation absent, site visit consent needed",
+            SalesWorkflow.OPPORTUNITY, emptySet())
+        assertFalse(result.complete.contains(SalesWorkflow.OPPORTUNITY to 1))
+        assertFalse(result.complete.contains(SalesWorkflow.OPPORTUNITY to 4))
+        val leadResult = SalesWorkflow.interpret(
+            "expected closing date reset",
+            SalesWorkflow.LEAD, emptySet())
+        assertFalse(leadResult.complete.contains(SalesWorkflow.LEAD to 4))
+    }
+
+    @Test fun contractionsNegateCompletion() {
+        val result = SalesWorkflow.interpret(
+            "PO didn't get received, advance payment haven't arrived, site visit not confirmed",
+            SalesWorkflow.OPPORTUNITY, emptySet())
+        assertFalse(result.complete.contains(SalesWorkflow.OPPORTUNITY to 9))
+        assertFalse(result.complete.contains(SalesWorkflow.OPPORTUNITY to 10))
+        assertFalse(result.complete.contains(SalesWorkflow.OPPORTUNITY to 1))
+    }
 }

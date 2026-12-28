@@ -84,12 +84,14 @@ object LocalBackup {
         }
         val parsedProjects = (0 until projects.length()).map { i ->
             val item = projects.getJSONObject(i)
+            val source = item.optString("source", "local")
+                .takeIf { it in setOf("local", "server") } ?: "local"
             ProjectRow(
                 id = item.getString("id").also { require(it.length in 1..150) },
                 client = item.getString("client").also { require(it.length <= 200) },
                 name = item.getString("name").also { require(it.length <= 200) },
                 stage = item.optString("stage").also { require(it.length <= 100) },
-                source = "local",
+                source = source,
                 updatedAt = item.optLong("updatedAt")
             )
         }
@@ -123,23 +125,26 @@ object LocalBackup {
         val db = LocalDb.get(context)
         val dao = db.dao()
         return db.withTransaction {
+            val knownProjects = dao.getProjectsSnapshot().map { it.id }.toMutableSet()
+            val knownTasks = dao.getTasksSnapshot().map { it.id }.toMutableSet()
+            val knownUpdates = dao.getUpdatesSnapshot().map { it.id }.toMutableSet()
             var p = 0
             var t = 0
             var u = 0
             for (row in parsedProjects) {
-                if (dao.getProject(row.id) == null) { dao.putProject(row); p++ }
+                if (knownProjects.add(row.id)) { dao.putProject(row); p++ }
             }
             for (row in parsedTasks) {
-                require(dao.getProject(row.projectId) != null) {
+                require(row.projectId in knownProjects) {
                     "Backup contains a task without its project"
                 }
-                if (dao.getTask(row.id) == null) { dao.putTask(row); t++ }
+                if (knownTasks.add(row.id)) { dao.putTask(row); t++ }
             }
             for (row in parsedUpdates) {
-                require(dao.getProject(row.projectId) != null) {
+                require(row.projectId in knownProjects) {
                     "Backup contains an update without its project"
                 }
-                if (dao.getUpdate(row.id) == null) { dao.putUpdate(row); u++ }
+                if (knownUpdates.add(row.id)) { dao.putUpdate(row); u++ }
             }
             ImportResult(p, t, u)
         }
