@@ -45,11 +45,11 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-internal val RinacGreen = Color(0xFF00786B)
-internal val AccentLime = Color(0xFFBBF756)
-internal val DeepTeal = Color(0xFF053F3C)
-internal val BrightCyan = Color(0xFF05C6BF)
-private val SoftBackground = Color(0xFFF2FAF9)
+internal val RinacGreen = Color(0xFF007EC5)
+internal val AccentLime = Color(0xFFB9FF1D)
+internal val DeepTeal = Color(0xFF063D93)
+internal val BrightCyan = Color(0xFF05D8FA)
+private val SoftBackground = Color(0xFFF2F8FF)
 
 @Composable
 private fun ProjectAssistantApp(vm: MainViewModel = viewModel()) {
@@ -213,230 +213,55 @@ private fun ProjectAssistantApp(vm: MainViewModel = viewModel()) {
     }.thenBy { it.client.lowercase() })
 
     MaterialTheme(colorScheme = lightColorScheme(
-        primary = RinacGreen, secondary = BrightCyan,
-        tertiary = AccentLime, background = SoftBackground,
-        surface = Color.White, surfaceVariant = Color(0xFFE2F7F2)
+        primary = BrandBlue,
+        onPrimary = Color.White,
+        secondary = ElectricCyan,
+        tertiary = ElectricLime,
+        background = PageBlue,
+        surface = Color.White,
+        onSurface = NavyBlue
     )) {
-        Scaffold(containerColor = SoftBackground) { padding ->
-            Column(Modifier.fillMaxSize().padding(padding)) {
-                Column(
-                    modifier = Modifier.fillMaxWidth().fillMaxHeight(0.20f)
-                        .background(Brush.horizontalGradient(listOf(
-                            DeepTeal, RinacGreen, Color(0xFF009F94))))
-                        .padding(horizontal = 18.dp, vertical = 12.dp),
-                    verticalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text("R-assist", style = MaterialTheme.typography.headlineMedium,
-                                fontWeight = FontWeight.ExtraBold, color = Color.White)
-                            Text("Speak. Track. Finish.",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = Color(0xFFCEF9EF))
-                        }
-                        Surface(color = Color.White.copy(alpha = 0.17f),
-                            shape = RoundedCornerShape(50.dp)) {
-                            Text("LOCAL PILOT", color = Color.White,
-                                style = MaterialTheme.typography.labelSmall,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp))
-                        }
-                    }
-                    Button(onClick = { requestRecording() },
-                        enabled = !showRecorder && !translating,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = AccentLime, contentColor = DeepTeal),
-                        modifier = Modifier.fillMaxWidth().height(58.dp),
-                        shape = RoundedCornerShape(17.dp)) {
-                        if (translating) {
-                            CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp,
-                                color = DeepTeal)
-                        } else Icon(Icons.Default.Mic, contentDescription = null)
-                        Spacer(Modifier.width(9.dp))
-                        Text(if (translating) "Preparing English transcript…"
-                            else "Add / Update by Voice",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold)
-                    }
-                }
-                LazyColumn(
-                    modifier = Modifier.fillMaxWidth().weight(1f),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    item {
-                        SummaryStrip(projects.size, activeProjects, totalPending, closedProjects)
-                    }
-                    item {
-                        Card(colors = CardDefaults.cardColors(
-                            containerColor = Color(0xFFE4F9EF)),
-                            shape = RoundedCornerShape(16.dp)) {
-                            Row(Modifier.fillMaxWidth().padding(12.dp),
-                                verticalAlignment = Alignment.CenterVertically) {
-                                Column(Modifier.weight(1f)) {
-                                    Text("Management test portfolio",
-                                        fontWeight = FontWeight.Bold, color = DeepTeal)
-                                    val demoCount = projects.count { it.client.startsWith("DEMO - ") }
-                                    Text(if (demoCount > 0)
-                                        "$demoCount fictional demo projects are ready"
-                                        else "Preload fictional customers for quick testing",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = Color(0xFF315D55))
-                                }
-                                TextButton(onClick = { vm.loadEvaluationData() }) {
-                                    Text("Load demos", fontWeight = FontWeight.Bold,
-                                        color = RinacGreen)
-                                }
-                            }
-                        }
-                    }
-                    item {
-                        Card(colors = CardDefaults.cardColors(containerColor = Color.White),
-                            shape = RoundedCornerShape(15.dp)) {
-                            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 5.dp),
-                                verticalAlignment = Alignment.CenterVertically) {
-                                Column(Modifier.weight(1f)) {
-                                    Text("Next-task reminder", fontWeight = FontWeight.SemiBold)
-                                    Text(reminderTimeDisplay + " • " + dueNow + " active next steps",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = Color.DarkGray)
-                                }
-                                TextButton(onClick = {
-                                    val (hour, minute) = LocalMorningReminders.configuredTime(context)
-                                    android.app.TimePickerDialog(context, { _, selectedHour, selectedMinute ->
-                                        LocalMorningReminders.setTime(context, selectedHour, selectedMinute)
-                                        reminderTimeDisplay = LocalMorningReminders.formattedTime(context)
-                                        feedback = "Reminder time set to " + reminderTimeDisplay
-                                    }, hour, minute, false).show()
-                                }) { Text("Edit time") }
-                                Switch(checked = remindersEnabled,
-                                    onCheckedChange = { toggleReminders() })
-                            }
-                        }
-                    }
-                    item {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("Projects & Tasks",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.weight(1f))
-                            TextButton(onClick = {
-                                excelExport.launch("Rinac-Project-Report.xlsx")
-                            }) { Text("Export Excel") }
-                        }
-                    }
-                    item {
-                        OutlinedTextField(value = search, onValueChange = { search = it },
-                            modifier = Modifier.fillMaxWidth(),
-                            singleLine = true,
-                            label = { Text("Search project or stage") },
-                            leadingIcon = { Icon(Icons.Default.Search, null) })
-                    }
-                    item {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically) {
-                            listOf("All", "Active", "Closed").forEach { option ->
-                                FilterChip(selected = filter == option,
-                                    onClick = { filter = option },
-                                    label = { Text(option) })
-                            }
-                        }
-                    }
-                    item {
-                        Row(verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("Speech:", style = MaterialTheme.typography.labelMedium)
-                            FilterChip(selected = recognitionLanguage == "hi-IN",
-                                onClick = { recognitionLanguage = "hi-IN" },
-                                label = { Text("Hindi / Hinglish") })
-                            FilterChip(selected = recognitionLanguage == "en-IN",
-                                onClick = { recognitionLanguage = "en-IN" },
-                                label = { Text("English") })
-                        }
-                    }
-                    if (shown.isEmpty()) {
-                        item {
-                            Card(shape = RoundedCornerShape(14.dp)) {
-                                Column(Modifier.fillMaxWidth().padding(20.dp)) {
-                                    Text(if (projects.isEmpty()) "No projects saved yet"
-                                        else "No matching projects",
-                                        fontWeight = FontWeight.SemiBold)
-                                    Spacer(Modifier.height(5.dp))
-                                    Text(if (projects.isEmpty())
-                                        "Tap Add / Update and describe a new enquiry. The app creates the project ID and 20 stage tasks."
-                                        else "Clear the search or change the filter to see other projects.",
-                                        style = MaterialTheme.typography.bodyMedium)
-                                }
-                            }
-                        }
-                    }
-                    items(shown, key = { it.id }) { project ->
-                        ProjectStageCard(project,
-                            tasks = allTasks.filter { it.projectId == project.id },
-                            updates = updates.filter { it.projectId == project.id },
-                            onCompleteTask = vm::completeTask,
-                            onCompleteStage = vm::completeStage)
-                    }
-                    item {
-                        HorizontalDivider(Modifier.padding(top = 6.dp, bottom = 4.dp))
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f)) {
-                                Text("Daily pending-task reminder",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.SemiBold)
-                                Text("Schedule: " + reminderTimeDisplay + " • No project sync",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = Color.DarkGray)
-                            }
-                            Switch(checked = remindersEnabled,
-                                onCheckedChange = { toggleReminders() })
-                        }
-                        TextButton(onClick = {
-                            rawSpeech = ""
-                            englishText = ""
-                            translationWarning = ""
-                            showReview = true
-                        }) { Text("Type an update instead") }
-                        HorizontalDivider(Modifier.padding(vertical = 7.dp))
-                        TextButton(onClick = { pilotToolsOpen = !pilotToolsOpen }) {
-                            Text(if (pilotToolsOpen) "Hide pilot tools" else "Pilot tools: demo / backup / privacy")
-                        }
-                        if (pilotToolsOpen) {
-                            Text("Evaluation: synthetic records only. Real projects stay unchanged.",
-                                style = MaterialTheme.typography.labelSmall, color = Color.DarkGray)
-                            OutlinedButton(onClick = { confirmSampleData = true },
-                                modifier = Modifier.fillMaxWidth()) { Text("Load 4 sample projects") }
-                            Row(Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                OutlinedButton(onClick = {
-                                    backupExport.launch("Rinac-Assistant-Backup.json")
-                                }, modifier = Modifier.weight(1f)) {
-                                    Text("Backup")
-                                }
-                                OutlinedButton(onClick = {
-                                    backupImport.launch(arrayOf("application/json", "text/plain"))
-                                }, modifier = Modifier.weight(1f)) {
-                                    Text("Restore")
-                                }
-                            }
-                            TextButton(onClick = { privacyInfoOpen = true }) {
-                                Text("Voice privacy and local data")
-                            }
-                        }
-
-                        Text("$totalPending outstanding tasks • $dueNow next reminders • ${updates.size} saved updates",
-                            style = MaterialTheme.typography.labelSmall, color = Color.DarkGray)
-                        if (databaseStatus.isNotBlank()) {
-                            Text(databaseStatus, style = MaterialTheme.typography.labelSmall,
-                                color = Color.DarkGray)
-                        }
-                        if (feedback.isNotBlank()) {
-                            Text(feedback, color = MaterialTheme.colorScheme.error,
-                                style = MaterialTheme.typography.bodySmall)
-                        }
-                    }
-                }
-            }
-        }
+        BlueConceptDashboard(
+            projects = projects,
+            tasks = allTasks,
+            updates = updates,
+            translating = translating,
+            reminderTime = reminderTimeDisplay,
+            reminderEnabled = remindersEnabled,
+            speechLanguage = recognitionLanguage,
+            status = databaseStatus,
+            feedback = feedback,
+            onRecord = { requestRecording() },
+            onLoadDemos = { confirmSampleData = true },
+            onReminderTime = {
+                val (hour, minute) = LocalMorningReminders.configuredTime(context)
+                android.app.TimePickerDialog(context, { _, pickedHour, pickedMinute ->
+                    LocalMorningReminders.setTime(context, pickedHour, pickedMinute)
+                    reminderTimeDisplay = LocalMorningReminders.formattedTime(context)
+                    feedback = "Reminder time set to " + reminderTimeDisplay
+                }, hour, minute, false).show()
+            },
+            onReminderToggle = { toggleReminders() },
+            onExcelExport = {
+                excelExport.launch("R-assist-Project-Report.xlsx")
+            },
+            onTypeUpdate = {
+                rawSpeech = ""
+                englishText = ""
+                translationWarning = ""
+                showReview = true
+            },
+            onBackup = {
+                backupExport.launch("R-assist-Local-Backup.json")
+            },
+            onRestore = {
+                backupImport.launch(arrayOf("application/json", "text/plain"))
+            },
+            onPrivacy = { privacyInfoOpen = true },
+            onSpeechLanguage = { recognitionLanguage = it },
+            onCompleteTask = vm::completeTask,
+            onCompleteStage = vm::completeStage
+        )
 
         if (confirmSampleData) {
             AlertDialog(
