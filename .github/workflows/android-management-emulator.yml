@@ -1,0 +1,85 @@
+name: Android management evaluation emulator tests
+on:
+  pull_request:
+    paths:
+      - 'android/**'
+      - '.github/workflows/android-management-emulator.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  emulator:
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Enable hardware acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm || true
+      - name: Seed synthetic customers, verify Room workflows, capture live dashboard
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: |
+            gradle -p android :app:assembleDebug :app:connectedDebugAndroidTest --no-daemon --stacktrace
+            # Instrumentation tools may remove the APK after running tests.
+            # Reinstall the same compiled APK; R-assist then auto-seeds its demo portfolio.
+            adb install -r android/app/build/outputs/apk/debug/app-debug.apk
+            adb shell am start -n com.rinac.projectassistant.rassistblue/com.rinac.projectassistant.MainActivity
+            sleep 12
+            mkdir -p android/pilot-screenshots
+            # Some headless Pixel 6 emulators display a launcher ANR overlay on first boot.
+            # If it is present, this taps 'Wait'; otherwise this tap is harmless.
+            adb shell input tap 260 1180
+            sleep 3
+            adb exec-out screencap -p > android/pilot-screenshots/01-real-blue-home.png
+            # Expand the first project and its active-stage task list in place.
+            adb shell input tap 525 1460
+            sleep 2
+            adb exec-out screencap -p > android/pilot-screenshots/02-real-project-expanded.png
+            adb shell input swipe 550 1860 550 950 500
+            sleep 2
+            adb exec-out screencap -p > android/pilot-screenshots/03-real-stage-tasks.png
+            # Bottom navigation is functional. Capture each true tab, not design mockups.
+            adb shell input tap 325 2225
+            sleep 2
+            adb exec-out screencap -p > android/pilot-screenshots/04-real-projects-tab.png
+            adb shell input tap 545 2225
+            sleep 2
+            adb exec-out screencap -p > android/pilot-screenshots/05-real-tasks-tab.png
+            adb shell input tap 756 2225
+            sleep 2
+            adb exec-out screencap -p > android/pilot-screenshots/06-real-reports-tab.png
+            adb shell input tap 965 2225
+            sleep 2
+            adb exec-out screencap -p > android/pilot-screenshots/07-real-more-tab.png
+      - name: Upload on-emulator images
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: management-emulator-screenshots
+          path: android/pilot-screenshots/*.png
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Upload device test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: management-emulator-test-results
+          path: android/app/build/outputs/androidTest-results/connected/**/*
+          if-no-files-found: ignore
+          retention-days: 14
