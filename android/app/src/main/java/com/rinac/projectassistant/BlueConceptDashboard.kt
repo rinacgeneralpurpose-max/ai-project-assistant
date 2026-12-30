@@ -45,9 +45,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.rinac.projectassistant.core.LocalGuidance
 import com.rinac.projectassistant.core.SalesWorkflow
+import com.rinac.projectassistant.core.WhisperModelTier
 import com.rinac.projectassistant.data.ProjectRow
 import com.rinac.projectassistant.data.TaskRow
 import com.rinac.projectassistant.data.UpdateRow
+import com.rinac.projectassistant.voice.VoiceEngine
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -75,6 +77,12 @@ fun BlueConceptDashboard(
     reminderTime: String,
     reminderEnabled: Boolean,
     speechLanguage: String,
+    voiceEngine: VoiceEngine,
+    whisperTier: WhisperModelTier,
+    whisperModelReady: Boolean,
+    whisperDownloading: Boolean,
+    whisperDownloadProgress: Float,
+    whisperDownloadMessage: String,
     onDeviceSpeechAvailable: Boolean,
     status: String,
     feedback: String,
@@ -88,6 +96,11 @@ fun BlueConceptDashboard(
     onRestore: () -> Unit,
     onPrivacy: () -> Unit,
     onSpeechLanguage: (String) -> Unit,
+    onVoiceEngine: (VoiceEngine) -> Unit,
+    onWhisperTier: (WhisperModelTier) -> Unit,
+    onDownloadWhisper: () -> Unit,
+    onCancelWhisperDownload: () -> Unit,
+    onDeleteWhisper: () -> Unit,
     onPrepareOfflineModel: () -> Unit,
     onCompleteTask: (String) -> Unit,
     onCompleteStage: (String) -> Unit
@@ -364,19 +377,118 @@ fun BlueConceptDashboard(
                             }
                         }
                         item {
-                            ConceptLargeAction(Icons.Default.KeyboardVoice,
-                                "Prepare offline Hindi → English model",
-                                "Download translation model once on Wi-Fi so dictation doesn't stall",
-                                onPrepareOfflineModel)
+                            Surface(shape = RoundedCornerShape(16.dp), color = Color.White,
+                                shadowElevation = 2.dp,
+                                border = BorderStroke(1.dp, SoftLine)) {
+                                Column(Modifier.fillMaxWidth().padding(16.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Text("Speech-to-text engine",
+                                        fontWeight = FontWeight.Bold, color = NavyBlue)
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        FilterChip(
+                                            selected = voiceEngine == VoiceEngine.ANDROID,
+                                            onClick = { onVoiceEngine(VoiceEngine.ANDROID) },
+                                            label = { Text("Android Speech") }
+                                        )
+                                        FilterChip(
+                                            selected = voiceEngine == VoiceEngine.WHISPER,
+                                            onClick = { onVoiceEngine(VoiceEngine.WHISPER) },
+                                            label = { Text("Offline Whisper") }
+                                        )
+                                    }
+                                    if (voiceEngine == VoiceEngine.WHISPER) {
+                                        Text(
+                                            "100% offline & private using sherpa-onnx + Silero VAD. " +
+                                            "No silence restart gaps; translates Hindi/Hinglish directly to English.",
+                                            color = Muted,
+                                            style = MaterialTheme.typography.bodySmall
+                                        )
+                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            WhisperModelTier.entries.forEach { tier ->
+                                                FilterChip(
+                                                    selected = whisperTier == tier,
+                                                    onClick = { onWhisperTier(tier) },
+                                                    enabled = !whisperDownloading,
+                                                    label = { Text("${tier.displayName} (${tier.approxSizeLabel})") }
+                                                )
+                                            }
+                                        }
+                                        Text(
+                                            whisperTier.summary,
+                                            color = Muted,
+                                            style = MaterialTheme.typography.bodySmall
+                                        )
+                                        if (whisperDownloading) {
+                                            LinearProgressIndicator(
+                                                progress = { whisperDownloadProgress },
+                                                modifier = Modifier.fillMaxWidth()
+                                            )
+                                            Text(
+                                                whisperDownloadMessage,
+                                                color = BrandBlue,
+                                                style = MaterialTheme.typography.bodySmall
+                                            )
+                                            OutlinedButton(
+                                                onClick = onCancelWhisperDownload,
+                                                modifier = Modifier.fillMaxWidth()
+                                            ) {
+                                                Text("Cancel download")
+                                            }
+                                        } else {
+                                            if (whisperDownloadMessage.isNotBlank()) {
+                                                Text(
+                                                    whisperDownloadMessage,
+                                                    color = if (whisperDownloadMessage.contains("failed", ignoreCase = true))
+                                                        Color(0xFFB52828) else Muted,
+                                                    style = MaterialTheme.typography.bodySmall
+                                                )
+                                            }
+                                            if (whisperModelReady) {
+                                                Row(
+                                                    Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    Text(
+                                                        "Ready offline",
+                                                        color = Color(0xFF157347),
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        modifier = Modifier.weight(1f),
+                                                        style = MaterialTheme.typography.bodySmall
+                                                    )
+                                                    OutlinedButton(onClick = onDeleteWhisper) {
+                                                        Text("Delete model")
+                                                    }
+                                                }
+                                            } else {
+                                                Button(
+                                                    onClick = onDownloadWhisper,
+                                                    modifier = Modifier.fillMaxWidth()
+                                                ) {
+                                                    Text("Download ${whisperTier.displayName} (${whisperTier.approxSizeLabel})")
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                         }
-                        item {
-                            ConceptInfoCard(
-                                "On-device speech engine",
-                                if (onDeviceSpeechAvailable)
-                                    "Supported on this device for lower-latency offline fallback."
-                                else
-                                    "Not reported on this device; Android uses online/default speech services."
-                            )
+                        if (voiceEngine == VoiceEngine.ANDROID) {
+                            item {
+                                ConceptLargeAction(Icons.Default.KeyboardVoice,
+                                    "Prepare offline Hindi → English model",
+                                    "Download ML Kit translation model once on Wi-Fi so dictation doesn't stall",
+                                    onPrepareOfflineModel)
+                            }
+                            item {
+                                ConceptInfoCard(
+                                    "On-device Android speech engine",
+                                    if (onDeviceSpeechAvailable)
+                                        "Supported on this device for lower-latency offline fallback."
+                                    else
+                                        "Not reported on this device; Android uses online/default speech services."
+                                )
+                            }
                         }
                         item {
                             ConceptLargeAction(Icons.Default.KeyboardVoice,

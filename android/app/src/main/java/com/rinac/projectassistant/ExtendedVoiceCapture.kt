@@ -34,7 +34,7 @@ data class VoiceCaptureUiState(
  *
  * Audio is never recorded to local files or sent to the app's own backend.
  */
-class ExtendedVoiceCapture(private val activity: Activity) : RecognitionListener {
+class ExtendedVoiceCapture(private val activity: Activity) : RecognitionListener, VoiceCaptureController {
     companion object {
         const val MAX_DURATION_MS = 180_000L
         fun isOnDeviceAvailable(activity: Activity): Boolean =
@@ -54,13 +54,13 @@ class ExtendedVoiceCapture(private val activity: Activity) : RecognitionListener
     private var restartRunnable: Runnable? = null
     private var stopFallback: Runnable? = null
 
-    var ui by mutableStateOf(VoiceCaptureUiState())
+    override var ui by mutableStateOf(VoiceCaptureUiState())
         private set
-    fun elapsedSeconds(): Int = if (startedAt == 0L) 0 else
+    override fun elapsedSeconds(): Int = if (startedAt == 0L) 0 else
         ((SystemClock.elapsedRealtime() - startedAt) / 1000L).toInt().coerceIn(0, 180)
 
-    var onComplete: (String) -> Unit = {}
-    var onFailure: (String) -> Unit = {}
+    override var onComplete: (String) -> Unit = {}
+    override var onFailure: (String) -> Unit = {}
 
     private fun createRecognizer() {
         releaseRecognizer()
@@ -154,7 +154,7 @@ class ExtendedVoiceCapture(private val activity: Activity) : RecognitionListener
         }
     }
 
-    fun finish() {
+    override fun finish() {
         if (!enabled || stopping) return
         enabled = false
         stopping = true
@@ -168,7 +168,7 @@ class ExtendedVoiceCapture(private val activity: Activity) : RecognitionListener
         }
     }
 
-    fun cancel() {
+    override fun cancel() {
         enabled = false
         stopping = false
         cancelTimeouts()
@@ -222,7 +222,7 @@ class ExtendedVoiceCapture(private val activity: Activity) : RecognitionListener
         } else deliver()
     }
 
-    fun destroy() {
+    override fun destroy() {
         destroyed = true
         enabled = false
         stopping = false
