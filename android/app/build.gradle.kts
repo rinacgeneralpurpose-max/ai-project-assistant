@@ -1,3 +1,4 @@
+import java.io.File
 import java.net.URI
 import java.security.MessageDigest
 
@@ -18,7 +19,7 @@ val sherpaOnnxAarFile = layout.projectDirectory.file("libs/$sherpaOnnxAarName").
 val downloadSherpaOnnxAar by tasks.registering {
     outputs.file(sherpaOnnxAarFile)
     doLast {
-        fun sha256(file: java.io.File): String {
+        fun sha256(file: File): String {
             val digest = MessageDigest.getInstance("SHA-256")
             file.inputStream().use { input ->
                 val buf = ByteArray(64 * 1024)
@@ -34,7 +35,7 @@ val downloadSherpaOnnxAar by tasks.registering {
             return@doLast
         }
         sherpaOnnxAarFile.parentFile.mkdirs()
-        val temp = java.io.File(sherpaOnnxAarFile.parentFile, "$sherpaOnnxAarName.part")
+        val temp = File(sherpaOnnxAarFile.parentFile, "$sherpaOnnxAarName.part")
         logger.lifecycle("Downloading $sherpaOnnxAarName from GitHub Releases…")
         URI(sherpaOnnxAarUrl).toURL().openStream().use { input ->
             temp.outputStream().use { output -> input.copyTo(output) }
