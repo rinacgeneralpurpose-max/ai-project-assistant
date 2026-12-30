@@ -40,4 +40,15 @@ class NaturalUpdateParserTest {
         assertEquals("Project 1 mark quotation follow-up complete",
             update.suggestedChanges["Latest Update"])
     }
+    @Test fun nonDateNumericRangeDoesNotHideValidDate() {
+        val result = SpokenDateParser.extract("10 to 12 units required, follow up on 20th December 2026")
+        assertFalse(result.ambiguous)
+        assertEquals("20/12/2026", result.value)
+    }
+    @Test fun supportsOrdinalDaysAndRejectsMonthQualifiedRanges() {
+        assertEquals("03/01/2027", SpokenDateParser.extract("January 3rd, 2027").value)
+        assertEquals("01/02/2027", SpokenDateParser.extract("1st February 2027").value)
+        assertTrue(SpokenDateParser.extract("15 to 16 December 2026").ambiguous)
+        assertTrue(SpokenDateParser.extract("December 15-16").ambiguous)
+    }
 }

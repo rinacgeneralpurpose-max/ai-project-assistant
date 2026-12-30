@@ -75,6 +75,7 @@ fun BlueConceptDashboard(
     reminderTime: String,
     reminderEnabled: Boolean,
     speechLanguage: String,
+    onDeviceSpeechAvailable: Boolean,
     status: String,
     feedback: String,
     onRecord: () -> Unit,
@@ -87,6 +88,7 @@ fun BlueConceptDashboard(
     onRestore: () -> Unit,
     onPrivacy: () -> Unit,
     onSpeechLanguage: (String) -> Unit,
+    onPrepareOfflineModel: () -> Unit,
     onCompleteTask: (String) -> Unit,
     onCompleteStage: (String) -> Unit
 ) {
@@ -112,13 +114,6 @@ fun BlueConceptDashboard(
         tasks.count { it.projectId == p.id && it.status in setOf("pending", "queued") }
     }.thenBy { it.client.lowercase() }).toList()
 
-    MaterialTheme(colorScheme = lightColorScheme(
-        primary = BrandBlue, onPrimary = Color.White,
-        secondary = ElectricCyan, tertiary = ElectricLime,
-        background = PageBlue, onBackground = NavyBlue,
-        surface = Color.White, onSurface = NavyBlue,
-        surfaceVariant = Color(0xFFE2F1FF), onSurfaceVariant = NavyBlue
-    )) {
         Scaffold(
             containerColor = PageBlue,
             bottomBar = {
@@ -370,6 +365,21 @@ fun BlueConceptDashboard(
                         }
                         item {
                             ConceptLargeAction(Icons.Default.KeyboardVoice,
+                                "Prepare offline Hindi → English model",
+                                "Download translation model once on Wi-Fi so dictation doesn't stall",
+                                onPrepareOfflineModel)
+                        }
+                        item {
+                            ConceptInfoCard(
+                                "On-device speech engine",
+                                if (onDeviceSpeechAvailable)
+                                    "Supported on this device for lower-latency offline fallback."
+                                else
+                                    "Not reported on this device; Android uses online/default speech services."
+                            )
+                        }
+                        item {
+                            ConceptLargeAction(Icons.Default.KeyboardVoice,
                                 "Type an update",
                                 "Manual fallback when speech recognition is unavailable",
                                 onTypeUpdate)
@@ -432,7 +442,6 @@ fun BlueConceptDashboard(
                 }
             }
         }
-    }
     if (selectedTask != null) {
         AlertDialog(
             onDismissRequest = { selectedTask = null },

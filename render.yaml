@@ -5,7 +5,28 @@ services:
     plan: free
     region: singapore
     buildCommand: pip install -r requirements.txt
-    startCommand: gunicorn app:app
+    startCommand: gunicorn app:app --workers 2 --threads 4 --timeout 60
+    healthCheckPath: /health
     envVars:
       - key: PYTHON_VERSION
         value: 3.11.11
+      - key: PROJECT_API_KEY
+        sync: false
+      - key: GOOGLE_SHEET_ID
+        sync: false
+      - key: ACTIVITY_WORKFLOW_ENABLED
+        sync: false
+      - key: ACTIVITY_GOOGLE_CLIENT_ID
+        sync: false
+      - key: ACTIVITY_DATABASE_URL
+        sync: false
+      - key: READONLY_DATABASE_URL
+        sync: false
+      - key: ACTIVITY_REQUESTER_SUBJECTS
+        sync: false
+      - key: ACTIVITY_REVIEWER_SUBJECTS
+        sync: false
+      - key: ACTIVITY_APPLIER_SUBJECTS
+        sync: false
+      - key: ACTIVITY_RECOVERY_SUBJECTS
+        sync: false

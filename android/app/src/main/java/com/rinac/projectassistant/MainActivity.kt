@@ -35,8 +35,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.rinac.projectassistant.core.EnglishTranscriptConverter
-import com.rinac.projectassistant.core.SalesWorkflow
-import com.rinac.projectassistant.data.ProjectExcelExporter
+import com.rinac.projectassistant.core.VoiceTranscriptHelpers
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -46,10 +45,6 @@ class MainActivity : ComponentActivity() {
 }
 
 internal val RinacGreen = Color(0xFF007EC5)
-internal val AccentLime = Color(0xFFB9FF1D)
-internal val DeepTeal = Color(0xFF063D93)
-internal val BrightCyan = Color(0xFF05D8FA)
-private val SoftBackground = Color(0xFFF2F8FF)
 
 @Composable
 private fun ProjectAssistantApp(vm: MainViewModel = viewModel()) {
@@ -67,14 +62,14 @@ private fun ProjectAssistantApp(vm: MainViewModel = viewModel()) {
     var translationWarning by rememberSaveable { mutableStateOf("") }
     var translating by remember { mutableStateOf(false) }
     var feedback by rememberSaveable { mutableStateOf("") }
-    var search by rememberSaveable { mutableStateOf("") }
-    var filter by rememberSaveable { mutableStateOf("All") }
     var recognitionLanguage by rememberSaveable { mutableStateOf("hi-IN") }
     var remindersEnabled by remember { mutableStateOf(LocalMorningReminders.enabled(context)) }
-    var pilotToolsOpen by rememberSaveable { mutableStateOf(false) }
     var reminderTimeDisplay by remember { mutableStateOf(LocalMorningReminders.formattedTime(context)) }
     var confirmSampleData by remember { mutableStateOf(false) }
     var privacyInfoOpen by remember { mutableStateOf(false) }
+    val onDeviceSpeechAvailable = remember(activity) {
+        ExtendedVoiceCapture.isOnDeviceAvailable(activity)
+    }
 
     val recorder = remember(activity) { ExtendedVoiceCapture(activity) }
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -120,9 +115,9 @@ private fun ProjectAssistantApp(vm: MainViewModel = viewModel()) {
         englishText = ""
         translationWarning = ""
         feedback = ""
-        val vocabulary = listOf("ORIS", "JTS", "PSS", "BOQ", "purchase order",
-            "site visit", "quotation", "advance payment") +
+        val vocabulary = VoiceTranscriptHelpers.cleanBiasingVocabulary(
             projects.flatMap { listOf(it.client, it.name) }
+        )
         if (recorder.begin(recognitionLanguage, vocabulary)) showRecorder = true
     }
 
@@ -162,25 +157,14 @@ private fun ProjectAssistantApp(vm: MainViewModel = viewModel()) {
         } else {
             LocalMorningReminders.setEnabled(context, true)
             remindersEnabled = true
-            feedback = "Morning reminders enabled for around 10 AM IST."
+            feedback = "Daily reminders enabled at " + LocalMorningReminders.formattedTime(context) + " (approximate)."
         }
     }
 
     val excelExport = rememberLauncherForActivityResult(
         CreateDocument("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
     ) { uri ->
-        if (uri != null) {
-            try {
-                val stream = context.contentResolver.openOutputStream(uri)
-                    ?: error("Unable to open selected file location")
-                stream.use {
-                    ProjectExcelExporter.export(it, projects, allTasks, updates)
-                }
-                feedback = "Excel saved: Projects, Tasks, History and Extracted Fields."
-            } catch (error: Exception) {
-                feedback = "Excel export failed: " + (error.message ?: "Storage error")
-            }
-        }
+        if (uri != null) vm.exportExcel(uri)
     }
 
     val backupExport = rememberLauncherForActivityResult(
@@ -194,32 +178,17 @@ private fun ProjectAssistantApp(vm: MainViewModel = viewModel()) {
         if (uri != null) vm.restoreBackup(uri)
     }
 
-    val totalPending = allTasks.count { it.status == "pending" || it.status == "queued" }
-    val dueNow = allTasks.count { it.status == "pending" }
-    val activeProjects = projects.count { it.stage !in listOf(
-        SalesWorkflow.GENERAL, SalesWorkflow.LOST, SalesWorkflow.HANDOVER) }
-    val closedProjects = projects.size - activeProjects
-    val shown = projects.filter { project ->
-        val isClosed = project.stage in listOf(SalesWorkflow.GENERAL,
-            SalesWorkflow.LOST, SalesWorkflow.HANDOVER)
-        val inFilter = filter == "All" ||
-            (filter == "Active" && !isClosed) || (filter == "Closed" && isClosed)
-        val inSearch = search.isBlank() ||
-            listOf(project.client, project.name, project.stage)
-                .any { it.contains(search.trim(), ignoreCase = true) }
-        inFilter && inSearch
-    }.sortedWith(compareByDescending<com.rinac.projectassistant.data.ProjectRow> { project ->
-        allTasks.count { it.projectId == project.id && it.status in setOf("pending", "queued") }
-    }.thenBy { it.client.lowercase() })
-
     MaterialTheme(colorScheme = lightColorScheme(
         primary = BrandBlue,
         onPrimary = Color.White,
         secondary = ElectricCyan,
         tertiary = ElectricLime,
         background = PageBlue,
+        onBackground = NavyBlue,
         surface = Color.White,
-        onSurface = NavyBlue
+        onSurface = NavyBlue,
+        surfaceVariant = Color(0xFFE2F1FF),
+        onSurfaceVariant = NavyBlue
     )) {
         BlueConceptDashboard(
             projects = projects,
@@ -229,6 +198,7 @@ private fun ProjectAssistantApp(vm: MainViewModel = viewModel()) {
             reminderTime = reminderTimeDisplay,
             reminderEnabled = remindersEnabled,
             speechLanguage = recognitionLanguage,
+            onDeviceSpeechAvailable = onDeviceSpeechAvailable,
             status = databaseStatus,
             feedback = feedback,
             onRecord = { requestRecording() },
@@ -259,6 +229,12 @@ private fun ProjectAssistantApp(vm: MainViewModel = viewModel()) {
             },
             onPrivacy = { privacyInfoOpen = true },
             onSpeechLanguage = { recognitionLanguage = it },
+            onPrepareOfflineModel = {
+                feedback = "Preparing offline Hindi → English translation model…"
+                EnglishTranscriptConverter.prewarmHindiModel { _, message ->
+                    feedback = message
+                }
+            },
             onCompleteTask = vm::completeTask,
             onCompleteStage = vm::completeStage
         )
