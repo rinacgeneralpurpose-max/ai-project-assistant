@@ -36,6 +36,12 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.rinac.projectassistant.core.EnglishTranscriptConverter
 import com.rinac.projectassistant.core.VoiceTranscriptHelpers
+import com.rinac.projectassistant.core.WhisperModelTier
+import com.rinac.projectassistant.voice.OfflineWhisperModelManager
+import com.rinac.projectassistant.voice.VoiceEngine
+import com.rinac.projectassistant.voice.VoiceEnginePrefs
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -50,6 +56,7 @@ internal val RinacGreen = Color(0xFF007EC5)
 private fun ProjectAssistantApp(vm: MainViewModel = viewModel()) {
     val context = LocalContext.current
     val activity = context as Activity
+    val scope = rememberCoroutineScope()
     val projects by vm.projects.collectAsState()
     val allTasks by vm.allTasks.collectAsState()
     val updates by vm.updates.collectAsState()
@@ -63,6 +70,13 @@ private fun ProjectAssistantApp(vm: MainViewModel = viewModel()) {
     var translating by remember { mutableStateOf(false) }
     var feedback by rememberSaveable { mutableStateOf("") }
     var recognitionLanguage by rememberSaveable { mutableStateOf("hi-IN") }
+    var voiceEngine by remember { mutableStateOf(VoiceEnginePrefs.engine(context)) }
+    var whisperTier by remember { mutableStateOf(VoiceEnginePrefs.whisperTier(context)) }
+    val modelManager = remember(context) { OfflineWhisperModelManager(context) }
+    var whisperModelReady by remember { mutableStateOf(modelManager.isReady(whisperTier)) }
+    var whisperDownloading by remember { mutableStateOf(false) }
+    var whisperDownloadProgress by remember { mutableFloatStateOf(0f) }
+    var whisperDownloadMessage by remember { mutableStateOf("") }
     var remindersEnabled by remember { mutableStateOf(LocalMorningReminders.enabled(context)) }
     var reminderTimeDisplay by remember { mutableStateOf(LocalMorningReminders.formattedTime(context)) }
     var confirmSampleData by remember { mutableStateOf(false) }
@@ -71,13 +85,18 @@ private fun ProjectAssistantApp(vm: MainViewModel = viewModel()) {
         ExtendedVoiceCapture.isOnDeviceAvailable(activity)
     }
 
-    val recorder = remember(activity) { ExtendedVoiceCapture(activity) }
+    val androidRecorder = remember(activity) { ExtendedVoiceCapture(activity) }
+    val whisperRecorder = remember(context) { OfflineWhisperCapture(context) }
+    val usingWhisper = voiceEngine == VoiceEngine.WHISPER && whisperModelReady
+    val activeRecorder: VoiceCaptureController = if (usingWhisper) whisperRecorder else androidRecorder
+
     val lifecycleOwner = LocalLifecycleOwner.current
-    DisposableEffect(recorder, lifecycleOwner) {
+    DisposableEffect(androidRecorder, whisperRecorder, lifecycleOwner) {
         LocalMorningReminders.ensureScheduled(context)
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_STOP && showRecorder) {
-                recorder.cancel()
+                androidRecorder.cancel()
+                whisperRecorder.cancel()
                 showRecorder = false
                 feedback = "Voice capture stopped when the app left the foreground."
             }
@@ -85,11 +104,12 @@ private fun ProjectAssistantApp(vm: MainViewModel = viewModel()) {
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
-            recorder.destroy()
+            androidRecorder.destroy()
+            whisperRecorder.destroy()
         }
     }
 
-    recorder.onComplete = { raw ->
+    androidRecorder.onComplete = { raw ->
         showRecorder = false
         rawSpeech = raw
         translating = true
@@ -103,7 +123,22 @@ private fun ProjectAssistantApp(vm: MainViewModel = viewModel()) {
             showReview = true
         }
     }
-    recorder.onFailure = { reason ->
+    androidRecorder.onFailure = { reason ->
+        showRecorder = false
+        translating = false
+        feedback = reason
+    }
+
+    whisperRecorder.onComplete = { english ->
+        showRecorder = false
+        translating = false
+        rawSpeech = english
+        englishText = english
+        translationWarning = ""
+        feedback = "Transcribed 100% offline with ${whisperTier.displayName}."
+        showReview = true
+    }
+    whisperRecorder.onFailure = { reason ->
         showRecorder = false
         translating = false
         feedback = reason
@@ -115,10 +150,19 @@ private fun ProjectAssistantApp(vm: MainViewModel = viewModel()) {
         englishText = ""
         translationWarning = ""
         feedback = ""
-        val vocabulary = VoiceTranscriptHelpers.cleanBiasingVocabulary(
-            projects.flatMap { listOf(it.client, it.name) }
-        )
-        if (recorder.begin(recognitionLanguage, vocabulary)) showRecorder = true
+        if (voiceEngine == VoiceEngine.WHISPER) {
+            if (!modelManager.isReady(whisperTier)) {
+                whisperModelReady = false
+                feedback = "${whisperTier.displayName} is not downloaded yet. Open More → Voice preferences to download it (or switch to Android Speech)."
+                return
+            }
+            if (whisperRecorder.begin(whisperTier, recognitionLanguage)) showRecorder = true
+        } else {
+            val vocabulary = VoiceTranscriptHelpers.cleanBiasingVocabulary(
+                projects.flatMap { listOf(it.client, it.name) }
+            )
+            if (androidRecorder.begin(recognitionLanguage, vocabulary)) showRecorder = true
+        }
     }
 
     val microphonePermission = rememberLauncherForActivityResult(
@@ -198,6 +242,12 @@ private fun ProjectAssistantApp(vm: MainViewModel = viewModel()) {
             reminderTime = reminderTimeDisplay,
             reminderEnabled = remindersEnabled,
             speechLanguage = recognitionLanguage,
+            voiceEngine = voiceEngine,
+            whisperTier = whisperTier,
+            whisperModelReady = whisperModelReady,
+            whisperDownloading = whisperDownloading,
+            whisperDownloadProgress = whisperDownloadProgress,
+            whisperDownloadMessage = whisperDownloadMessage,
             onDeviceSpeechAvailable = onDeviceSpeechAvailable,
             status = databaseStatus,
             feedback = feedback,
@@ -229,6 +279,57 @@ private fun ProjectAssistantApp(vm: MainViewModel = viewModel()) {
             },
             onPrivacy = { privacyInfoOpen = true },
             onSpeechLanguage = { recognitionLanguage = it },
+            onVoiceEngine = { selected ->
+                voiceEngine = selected
+                VoiceEnginePrefs.setEngine(context, selected)
+                whisperModelReady = modelManager.isReady(whisperTier)
+                feedback = if (selected == VoiceEngine.WHISPER && !whisperModelReady) {
+                    "Download ${whisperTier.displayName} below to enable 100% offline dictation."
+                } else {
+                    "Voice engine switched to ${selected.label}."
+                }
+            },
+            onWhisperTier = { tier ->
+                whisperTier = tier
+                VoiceEnginePrefs.setWhisperTier(context, tier)
+                whisperModelReady = modelManager.isReady(tier)
+                whisperDownloadMessage = ""
+                feedback = "${tier.displayName} selected (${if (whisperModelReady) "ready offline" else "not downloaded yet"})."
+            },
+            onDownloadWhisper = {
+                if (!whisperDownloading) {
+                    whisperDownloading = true
+                    whisperDownloadProgress = 0f
+                    whisperDownloadMessage = "Starting download…"
+                    val targetTier = whisperTier
+                    scope.launch {
+                        try {
+                            modelManager.downloadTier(targetTier) { fraction, message ->
+                                whisperDownloadProgress = fraction
+                                whisperDownloadMessage = message
+                            }
+                            whisperModelReady = modelManager.isReady(whisperTier)
+                            feedback = "${targetTier.displayName} is ready for 100% offline dictation."
+                        } catch (_: CancellationException) {
+                            whisperDownloadMessage = "Download cancelled."
+                        } catch (error: Exception) {
+                            whisperDownloadMessage = "Download failed: ${error.message ?: "check connection"}"
+                            feedback = whisperDownloadMessage
+                        } finally {
+                            whisperDownloading = false
+                        }
+                    }
+                }
+            },
+            onCancelWhisperDownload = {
+                modelManager.cancelDownload()
+            },
+            onDeleteWhisper = {
+                modelManager.deleteTier(whisperTier)
+                whisperModelReady = modelManager.isReady(whisperTier)
+                whisperDownloadMessage = "${whisperTier.displayName} removed from this device."
+                feedback = whisperDownloadMessage
+            },
             onPrepareOfflineModel = {
                 feedback = "Preparing offline Hindi → English translation model…"
                 EnglishTranscriptConverter.prewarmHindiModel { _, message ->
@@ -259,10 +360,9 @@ private fun ProjectAssistantApp(vm: MainViewModel = viewModel()) {
             AlertDialog(onDismissRequest = { privacyInfoOpen = false },
                 title = { Text("Privacy and pilot limits") },
                 text = { Text("Projects, tasks and notes are stored only in the device database. " +
-                    "Google/Android speech recognition may process spoken audio online, " +
-                    "and translation packs may download. The app has no account sign-in " +
-                    "or project-data sync. Excel and JSON backups are unencrypted " +
-                    "files controlled by the person who exports them. " +
+                    "With Offline Whisper (sherpa-onnx) selected, audio stays strictly in memory and is transcribed 100% on-device with zero network use after the one-time model download. " +
+                    "With Android Speech selected, Google/Android may process spoken audio online and translation packs may download. " +
+                    "The app has no account sign-in or project-data sync. Excel and JSON backups are unencrypted files controlled by the person who exports them. " +
                     "Uninstalling this preview can delete its local database.") },
                 confirmButton = { TextButton(onClick = { privacyInfoOpen = false }) {
                     Text("Close")
@@ -270,9 +370,12 @@ private fun ProjectAssistantApp(vm: MainViewModel = viewModel()) {
         }
 
         if (showRecorder) {
-            VoiceCapturePanel(recorder,
-                onStop = { recorder.finish() },
-                onCancel = { recorder.cancel(); showRecorder = false })
+            VoiceCapturePanel(
+                recorder = activeRecorder,
+                onStop = { activeRecorder.finish() },
+                onCancel = { activeRecorder.cancel(); showRecorder = false },
+                isOfflineWhisper = usingWhisper
+            )
         }
         if (showReview) {
             ProjectUpdateReview(

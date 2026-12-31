@@ -64,8 +64,9 @@ fun SummaryStrip(total: Int, active: Int, pending: Int, closed: Int) {
 }
 
 @Composable
-fun VoiceCapturePanel(recorder: ExtendedVoiceCapture, onStop: () -> Unit,
-                      onCancel: () -> Unit) {
+fun VoiceCapturePanel(recorder: VoiceCaptureController, onStop: () -> Unit,
+                      onCancel: () -> Unit,
+                      isOfflineWhisper: Boolean = false) {
     val state = recorder.ui
     var seconds by remember { mutableIntStateOf(0) }
     LaunchedEffect(recorder) {
@@ -105,9 +106,13 @@ fun VoiceCapturePanel(recorder: ExtendedVoiceCapture, onStop: () -> Unit,
                         )
                     }
                 }
-                Text("Pause naturally. The microphone resumes for the next phrase. " +
-                    "Tap Finish & Review when you are done.",
-                    style = MaterialTheme.typography.bodySmall, color = Subdued)
+                Text(
+                    if (isOfflineWhisper)
+                        "Continuous 100% offline recording with Silero VAD. Audio stays in RAM and never leaves this phone. Tap Finish & Review when done."
+                    else
+                        "Pause naturally. The microphone resumes for the next phrase. Tap Finish & Review when you are done.",
+                    style = MaterialTheme.typography.bodySmall, color = Subdued
+                )
                 Column(Modifier.fillMaxWidth().heightIn(min = 120.dp, max = 230.dp)
                     .verticalScroll(rememberScrollState())) {
                     val currentText = (state.transcript + " " + state.partial).trim()

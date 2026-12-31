@@ -2,7 +2,7 @@
 
 Sales project tracking assistant combining:
 - **Backend (Python / Flask + PostgreSQL + Google Sheets)**: read-only dashboard APIs (`/ui`), OIDC-authenticated controlled activity intake/review/apply/recovery (`/activity`), and strict fail-closed write guards.
-- **Android App (`android/`, Kotlin / Jetpack Compose / Room)**: **R-assist v0.8.0** — local-first sales workflow tracker with 20 sequential sales tasks, 3-minute voice capture, on-device Hindi/English translation, IST reminders, Excel export (`.xlsx`), and JSON backup/restore.
+- **Android App (`android/`, Kotlin / Jetpack Compose / Room)**: **R-assist v0.9.0** — local-first sales workflow tracker with 20 sequential sales tasks, 3-minute voice capture (**Android Speech** or optional 100% offline **Whisper via `sherpa-onnx` + Silero VAD**), on-device Hindi/English translation, IST reminders, Excel export (`.xlsx`), and JSON backup/restore.
 
 ## Local Development & Tests
 
