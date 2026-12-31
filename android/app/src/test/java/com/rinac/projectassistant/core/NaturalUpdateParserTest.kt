@@ -61,4 +61,14 @@ class NaturalUpdateParserTest {
         assertTrue(SpokenDateParser.extract("15 to 16 December 2026").ambiguous)
         assertTrue(SpokenDateParser.extract("December 15-16").ambiguous)
     }
+    @Test fun explicitDateWinsAndHindiRelativeDatesWork() {
+        val thursday = java.time.LocalDate.of(2026, 12, 31)
+        val explicit = SpokenDateParser.extract("Meet tomorrow on 25 December 2026", thursday)
+        assertEquals("25/12/2026", explicit.value)
+        assertFalse(explicit.relativeDate)
+        assertEquals("07/01/2027", SpokenDateParser.extract("Review next Thursday", thursday).value)
+        assertEquals("31/12/2026", SpokenDateParser.extract("मीटिंग आज है", thursday).value)
+        assertEquals("01/01/2027", SpokenDateParser.extract("फॉलोअप कल", thursday).value)
+        assertEquals("02/01/2027", SpokenDateParser.extract("साइट विजिट परसों", thursday).value)
+    }
 }

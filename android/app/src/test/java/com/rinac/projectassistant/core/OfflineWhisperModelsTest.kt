@@ -32,4 +32,22 @@ class OfflineWhisperModelsTest {
         assertEquals(WhisperModelTier.BASE, WhisperModelTier.fromId("base"))
         assertEquals(WhisperModelTier.SMALL, WhisperModelTier.fromId("small"))
     }
+
+    @Test fun tierFilesMatchPrefixAndTotalBytes() {
+        for (tier in WhisperModelTier.entries) {
+            assertEquals(tier.encoderBytes + tier.decoderBytes + tier.tokensBytes, tier.totalBytes)
+            assertTrue(tier.encoderFileName.startsWith(tier.filePrefix))
+            assertTrue(tier.decoderFileName.startsWith(tier.filePrefix))
+            assertTrue(tier.tokensFileName.startsWith(tier.filePrefix))
+        }
+        assertTrue(WhisperModelTier.SMALL.totalBytes > WhisperModelTier.BASE.totalBytes)
+        assertTrue(WhisperModelTier.BASE.totalBytes > WhisperModelTier.TINY.totalBytes)
+    }
+
+    @Test fun taskConfigHandlesCaseAndEmptyLanguage() {
+        assertEquals("transcribe", OfflineWhisperModels.taskConfigFor("EN").task)
+        assertEquals("en", OfflineWhisperModels.taskConfigFor("en-US").language)
+        assertEquals("translate", OfflineWhisperModels.taskConfigFor("").task)
+        assertEquals("", OfflineWhisperModels.taskConfigFor("hi-IN").language)
+    }
 }

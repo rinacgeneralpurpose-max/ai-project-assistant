@@ -51,4 +51,20 @@ class WhisperAudioMathTest {
             WhisperAudioMath.cleanTranscript("confirmed confirmed confirmed confirmed")
         )
     }
+
+    @Test fun handlesPartialPcmCountAndChunkBoundaries() {
+        val pcm = shortArrayOf(16384, -16384, 32767)
+        val partial = WhisperAudioMath.pcm16ToFloat(pcm, count = 2)
+        assertEquals(2, partial.size)
+        assertEquals(0.5f, partial[0], 0.001f)
+        assertEquals(-0.5f, partial[1], 0.001f)
+
+        assertTrue(WhisperAudioMath.chunkWithOverlap(FloatArray(0)).isEmpty())
+        val exact = FloatArray(WhisperAudioMath.SAMPLE_RATE * 25)
+        assertEquals(1, WhisperAudioMath.chunkWithOverlap(exact).size)
+    }
+
+    @Test fun preservesNormalTwoWordRepetition() {
+        assertEquals("very very good", WhisperAudioMath.cleanTranscript("very very good"))
+    }
 }
