@@ -34,7 +34,7 @@ jobs:
         run: gradle :app:assembleDebug :app:testDebugUnitTest --no-daemon --stacktrace
       - name: Publish debug-signed APK for test installation
         if: success()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: phase5-debug-apk
           path: android/app/build/outputs/apk/debug/app-debug.apk
