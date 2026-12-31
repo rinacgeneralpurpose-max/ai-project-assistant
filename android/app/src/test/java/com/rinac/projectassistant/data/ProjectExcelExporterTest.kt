@@ -35,4 +35,29 @@ class ProjectExcelExporterTest {
         assertFalse(files.getValue("xl/worksheets/sheet3.xml").contains("1766912400000"))
         assertTrue(files.getValue("xl/worksheets/sheet4.xml").contains("PO-101"))
     }
+
+    @Test fun handlesEmptyListsXmlEscapingZeroTimestampAndBadJson() {
+        val emptyOut = ByteArrayOutputStream()
+        ProjectExcelExporter.export(emptyOut, emptyList(), emptyList(), emptyList())
+        assertTrue(emptyOut.size() > 500)
+
+        val project = ProjectRow("id-xml", "A & B <Co>", "Quote \"Test\"", "Lead")
+        val update = UpdateRow(
+            "upd-xml", project.id, "Check <PO> & 'advance'",
+            null, null, createdAt = 0L, factsJson = "{not-valid-json"
+        )
+        val out = ByteArrayOutputStream()
+        ProjectExcelExporter.export(out, listOf(project), emptyList(), listOf(update))
+        val files = mutableMapOf<String, String>()
+        ZipInputStream(out.toByteArray().inputStream()).use { zip ->
+            while (true) {
+                val entry = zip.nextEntry ?: break
+                files[entry.name] = zip.readBytes().toString(Charsets.UTF_8)
+            }
+        }
+        val history = files.getValue("xl/worksheets/sheet3.xml")
+        assertTrue(history.contains("A &amp; B &lt;Co&gt;"))
+        assertTrue(history.contains("&lt;PO&gt; &amp; &apos;advance&apos;"))
+        assertFalse(history.contains("1970"))
+    }
 }

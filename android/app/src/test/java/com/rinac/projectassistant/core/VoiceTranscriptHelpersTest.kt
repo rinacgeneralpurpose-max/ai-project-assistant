@@ -56,4 +56,36 @@ class VoiceTranscriptHelpersTest {
         assertTrue(corrected.contains("BOQ shared"))
         assertTrue(corrected.contains("PUF panel quoted"))
     }
+
+    @Test fun cleansAndCapsBiasingVocabulary() {
+        val many = (1..80).map { "DEMO - Client $it" } + listOf("client 1", "a", "")
+        val vocab = VoiceTranscriptHelpers.cleanBiasingVocabulary(many, maxItems = 30)
+        assertEquals(30, vocab.size)
+        assertFalse(vocab.any { it.startsWith("DEMO -") })
+        assertEquals(vocab.size, vocab.distinctBy { it.lowercase() }.size)
+    }
+
+    @Test fun selectBestCandidateHandlesEmptySingleAndTieBreaking() {
+        assertNull(VoiceTranscriptHelpers.selectBestCandidate(emptyList(), listOf("ORIS")))
+        assertEquals("only", VoiceTranscriptHelpers.selectBestCandidate(listOf("only"), listOf("ORIS")))
+        assertEquals(
+            "first choice",
+            VoiceTranscriptHelpers.selectBestCandidate(
+                listOf("first choice", "second choice"), listOf("ORIS")
+            )
+        )
+    }
+
+    @Test fun correctsProjectNamesContainingRegexSpecialCharacters() {
+        val corrected = VoiceTranscriptHelpers.correctDomainTerms(
+            "update for a&b (india) and or is submitted",
+            listOf("A&B (India)")
+        )
+        assertTrue(corrected.contains("A&B (India)"))
+        assertTrue(corrected.contains("ORIS submitted"))
+    }
+
+    @Test fun restoresDomainTokensWithEmptyPlaceholders() {
+        assertEquals("hello world", VoiceTranscriptHelpers.restoreDomainTokens("hello world", emptyMap()))
+    }
 }
