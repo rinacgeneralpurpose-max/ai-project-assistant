@@ -44,4 +44,16 @@ class VoiceTranscriptHelpersTest {
         assertTrue(restored.contains("JTS-102"))
         assertTrue(restored.contains("PO-44"))
     }
+
+    @Test fun correctsPhoneticAcronymsAndKnownProjectNames() {
+        val corrected = VoiceTranscriptHelpers.correctDomainTerms(
+            "north star pharma auris approved, gts pending, be okay shared, puff panel quoted",
+            listOf("DEMO - Northstar Pharma")
+        )
+        assertTrue(corrected.contains("Northstar Pharma"))
+        assertTrue(corrected.contains("ORIS approved"))
+        assertTrue(corrected.contains("JTS pending"))
+        assertTrue(corrected.contains("BOQ shared"))
+        assertTrue(corrected.contains("PUF panel quoted"))
+    }
 }

@@ -109,6 +109,17 @@ fun BlueConceptProjectCard(
                             color = DeepBlue,
                             style = MaterialTheme.typography.labelSmall)
                     }
+                    IconButton(
+                        onClick = onRecord,
+                        modifier = Modifier.size(36.dp)
+                    ) {
+                        Icon(
+                            Icons.Default.Mic,
+                            contentDescription = "Record update for ${project.client.ifBlank { project.name }}",
+                            tint = BrandBlue,
+                            modifier = Modifier.size(21.dp)
+                        )
+                    }
                     Icon(if (expanded) Icons.Default.KeyboardArrowDown
                         else Icons.Default.KeyboardArrowRight,
                         contentDescription = if (expanded) "Collapse project"

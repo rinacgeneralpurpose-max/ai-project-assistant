@@ -23,6 +23,7 @@ import com.k2fsa.sherpa.onnx.Vad
 import com.k2fsa.sherpa.onnx.VadModelConfig
 import com.rinac.projectassistant.core.OfflineWhisperModels
 import com.rinac.projectassistant.core.VoiceTranscriptAccumulator
+import com.rinac.projectassistant.core.VoiceTranscriptHelpers
 import com.rinac.projectassistant.core.WhisperAudioMath
 import com.rinac.projectassistant.core.WhisperModelTier
 import com.rinac.projectassistant.voice.OfflineWhisperModelManager
@@ -49,6 +50,7 @@ class OfflineWhisperCapture(context: Context) : VoiceCaptureController {
     private val modelManager = OfflineWhisperModelManager(appContext)
     private val mainHandler = Handler(Looper.getMainLooper())
     private val accumulator = VoiceTranscriptAccumulator()
+    private val engineLock = Any()
     private val recording = AtomicBoolean(false)
     private val stopping = AtomicBoolean(false)
     private val destroyed = AtomicBoolean(false)
@@ -58,6 +60,7 @@ class OfflineWhisperCapture(context: Context) : VoiceCaptureController {
     @Volatile private var loadedKey: String? = null
     @Volatile private var recognizer: OfflineRecognizer? = null
     @Volatile private var vad: Vad? = null
+    @Volatile private var projectNames: List<String> = emptyList()
 
     private var recordThread: Thread? = null
     private var decodeThread: Thread? = null
@@ -69,6 +72,8 @@ class OfflineWhisperCapture(context: Context) : VoiceCaptureController {
     override var onComplete: (String) -> Unit = {}
     override var onFailure: (String) -> Unit = {}
 
+    override fun currentTranscript(): String = accumulator.text
+
     override fun elapsedSeconds(): Int =
         if (startedAt == 0L) 0 else ((SystemClock.elapsedRealtime() - startedAt) / 1000L).toInt().coerceIn(0, 180)
 
@@ -77,8 +82,28 @@ class OfflineWhisperCapture(context: Context) : VoiceCaptureController {
         else mainHandler.post(update)
     }
 
+    /** Preloads Whisper + Silero VAD in the background so recording starts instantly. */
+    fun prewarm(tier: WhisperModelTier, speechLanguage: String) {
+        if (destroyed.get()) return
+        val paths = modelManager.modelPaths(tier) ?: return
+        val taskConfig = OfflineWhisperModels.taskConfigFor(speechLanguage)
+        val key = "${tier.id}:${taskConfig.language}:${taskConfig.task}"
+        if (loadedKey == key && recognizer != null && vad != null) return
+        Thread({
+            try {
+                if (!destroyed.get()) ensureEngines(key, paths, taskConfig.language, taskConfig.task)
+            } catch (_: Exception) {
+                // Prewarm is best-effort; explicit errors surface when starting recording.
+            }
+        }, "r-assist-whisper-prewarm").start()
+    }
+
     @SuppressLint("MissingPermission")
-    fun begin(tier: WhisperModelTier, speechLanguage: String): Boolean {
+    fun begin(
+        tier: WhisperModelTier,
+        speechLanguage: String,
+        knownProjectNames: List<String> = emptyList()
+    ): Boolean {
         if (destroyed.get() || recording.get() || stopping.get()) return false
         val paths = modelManager.modelPaths(tier)
         if (paths == null) {
@@ -87,6 +112,7 @@ class OfflineWhisperCapture(context: Context) : VoiceCaptureController {
         }
         val taskConfig = OfflineWhisperModels.taskConfigFor(speechLanguage)
         val key = "${tier.id}:${taskConfig.language}:${taskConfig.task}"
+        projectNames = knownProjectNames
 
         accumulator.clear()
         segmentQueue.clear()
@@ -96,8 +122,9 @@ class OfflineWhisperCapture(context: Context) : VoiceCaptureController {
         postUi {
             ui = VoiceCaptureUiState(
                 recording = true,
-                processing = true,
-                message = "Loading ${tier.displayName} offline…"
+                processing = loadedKey != key,
+                message = if (loadedKey == key) "Listening offline • Tap Finish when done"
+                else "Loading ${tier.displayName} offline…"
             )
         }
 
@@ -159,7 +186,7 @@ class OfflineWhisperCapture(context: Context) : VoiceCaptureController {
         }, "r-assist-whisper-release").start()
     }
 
-    private fun releaseEngines() {
+    private fun releaseEngines() = synchronized(engineLock) {
         try { vad?.release() } catch (_: Exception) {}
         try { recognizer?.release() } catch (_: Exception) {}
         vad = null
@@ -172,7 +199,7 @@ class OfflineWhisperCapture(context: Context) : VoiceCaptureController {
         paths: OfflineWhisperModelManager.ModelPaths,
         language: String,
         task: String
-    ): Pair<OfflineRecognizer, Vad> {
+    ): Pair<OfflineRecognizer, Vad> = synchronized(engineLock) {
         val existingRec = recognizer
         val existingVad = vad
         if (existingRec != null && existingVad != null && loadedKey == key) {
@@ -204,10 +231,11 @@ class OfflineWhisperCapture(context: Context) : VoiceCaptureController {
                 sileroVadModelConfig = SileroVadModelConfig(
                     model = paths.vad,
                     threshold = 0.5f,
-                    minSilenceDuration = 0.6f,
+                    // Allow short thinking pauses when recalling PO numbers or client names.
+                    minSilenceDuration = 0.9f,
                     minSpeechDuration = 0.25f,
                     windowSize = WhisperAudioMath.VAD_WINDOW_SIZE,
-                    maxSpeechDuration = 20.0f
+                    maxSpeechDuration = 22.0f
                 ),
                 sampleRate = WhisperAudioMath.SAMPLE_RATE,
                 numThreads = 1,
@@ -407,7 +435,8 @@ class OfflineWhisperCapture(context: Context) : VoiceCaptureController {
             val text = try {
                 stream.acceptWaveform(window, WhisperAudioMath.SAMPLE_RATE)
                 rec.decode(stream)
-                WhisperAudioMath.cleanTranscript(rec.getResult(stream).text)
+                val cleaned = WhisperAudioMath.cleanTranscript(rec.getResult(stream).text)
+                VoiceTranscriptHelpers.correctDomainTerms(cleaned, projectNames)
             } finally {
                 stream.release()
             }

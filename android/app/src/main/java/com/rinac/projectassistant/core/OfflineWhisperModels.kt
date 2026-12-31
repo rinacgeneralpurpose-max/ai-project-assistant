@@ -37,6 +37,17 @@ enum class WhisperModelTier(
         encoderBytes = 29_120_534L,
         decoderBytes = 130_672_026L,
         tokensBytes = 816_730L
+    ),
+    SMALL(
+        id = "small",
+        displayName = "Whisper Small",
+        summary = "Best offline Hindi/Hinglish accuracy · recommended for 6 GB+ RAM",
+        approxSizeLabel = "~358 MB",
+        baseUrl = "https://huggingface.co/csukuangfj/sherpa-onnx-whisper-small/resolve/main",
+        filePrefix = "small",
+        encoderBytes = 112_442_483L,
+        decoderBytes = 262_226_114L,
+        tokensBytes = 816_730L
     );
 
     val files: List<ModelAsset>

@@ -36,4 +36,19 @@ class WhisperAudioMathTest {
             WhisperAudioMath.cleanTranscript("  [BLANK_AUDIO] Northstar (music) PO received ♪  [silence] ")
         )
     }
+
+    @Test fun removesHallucinationsAndCollapsesRepetitionLoops() {
+        assertEquals(
+            "PO received.",
+            WhisperAudioMath.cleanTranscript("PO received. Thank you for watching! Please subscribe.")
+        )
+        assertEquals(
+            "thank you.",
+            WhisperAudioMath.cleanTranscript("thank you. thank you. thank you. thank you.")
+        )
+        assertEquals(
+            "confirmed",
+            WhisperAudioMath.cleanTranscript("confirmed confirmed confirmed confirmed")
+        )
+    }
 }

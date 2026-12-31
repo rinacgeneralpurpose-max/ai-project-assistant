@@ -6,6 +6,7 @@ interface VoiceCaptureController {
     var onComplete: (String) -> Unit
     var onFailure: (String) -> Unit
     fun elapsedSeconds(): Int
+    fun currentTranscript(): String
     fun finish()
     fun cancel()
     fun destroy()

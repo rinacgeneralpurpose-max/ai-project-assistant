@@ -30,5 +30,6 @@ class OfflineWhisperModelsTest {
         assertEquals(WhisperModelTier.TINY, WhisperModelTier.fromId(null))
         assertEquals(WhisperModelTier.TINY, WhisperModelTier.fromId("unknown"))
         assertEquals(WhisperModelTier.BASE, WhisperModelTier.fromId("base"))
+        assertEquals(WhisperModelTier.SMALL, WhisperModelTier.fromId("small"))
     }
 }

@@ -1,6 +1,7 @@
 package com.rinac.projectassistant.voice
 
 import android.content.Context
+import android.os.StatFs
 import com.rinac.projectassistant.core.ModelAsset
 import com.rinac.projectassistant.core.OfflineWhisperModels
 import com.rinac.projectassistant.core.WhisperModelTier
@@ -15,7 +16,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Downloads quantized Whisper ONNX files + Silero VAD into app-private filesDir.
- * Network is used ONLY when the user explicitly triggers download in More.
+ * Supports HTTP Range resume and checks free disk space before downloading.
  * Transcription itself runs 100% offline with zero network calls.
  */
 class OfflineWhisperModelManager(context: Context) {
@@ -41,7 +42,7 @@ class OfflineWhisperModelManager(context: Context) {
         val dir = tierDir(tier)
         return isVadReady() && tier.files.all { asset ->
             val file = File(dir, asset.fileName)
-            file.isFile && file.length() >= (asset.expectedBytes * 0.9).toLong()
+            file.isFile && file.length() >= (asset.expectedBytes * 0.98).toLong()
         }
     }
 
@@ -64,6 +65,13 @@ class OfflineWhisperModelManager(context: Context) {
         cancelled.set(true)
     }
 
+    private fun availableBytes(): Long = try {
+        val stat = StatFs(rootDir.apply { mkdirs() }.absolutePath)
+        stat.availableBytes
+    } catch (_: Exception) {
+        Long.MAX_VALUE
+    }
+
     suspend fun downloadTier(
         tier: WhisperModelTier,
         onProgress: (fraction: Float, message: String) -> Unit
@@ -77,7 +85,7 @@ class OfflineWhisperModelManager(context: Context) {
             if (!isVadReady()) add(OfflineWhisperModels.vadAsset to vadFile())
             tier.files.forEach { asset ->
                 val target = File(dir, asset.fileName)
-                if (!target.isFile || target.length() < (asset.expectedBytes * 0.9).toLong()) {
+                if (!target.isFile || target.length() < (asset.expectedBytes * 0.98).toLong()) {
                     add(asset to target)
                 }
             }
@@ -85,6 +93,19 @@ class OfflineWhisperModelManager(context: Context) {
         if (allAssets.isEmpty()) {
             onProgress(1f, "${tier.displayName} is already ready offline.")
             return@withContext
+        }
+
+        val remainingEstimate = allAssets.sumOf { (asset, target) ->
+            val part = File(target.parentFile, target.name + ".part")
+            val have = if (part.isFile) part.length().coerceAtMost(asset.expectedBytes) else 0L
+            (asset.expectedBytes - have).coerceAtLeast(0L)
+        }
+        val freeBytes = availableBytes()
+        val requiredBytes = remainingEstimate + 64L * 1024L * 1024L // headroom
+        if (freeBytes < requiredBytes) {
+            val needMb = requiredBytes / (1024 * 1024)
+            val freeMb = freeBytes / (1024 * 1024)
+            error("Not enough free storage: need ~${needMb} MB, have ${freeMb} MB.")
         }
 
         val totalBytes = allAssets.sumOf { it.first.expectedBytes }.coerceAtLeast(1L)
@@ -113,15 +134,29 @@ class OfflineWhisperModelManager(context: Context) {
         onBytes: (Long) -> Unit
     ) {
         val part = File(target.parentFile, target.name + ".part")
+        var resumeFrom = if (part.isFile && part.length() in 1L until asset.expectedBytes) part.length() else 0L
+        if (part.isFile && part.length() >= asset.expectedBytes) {
+            // Already fully downloaded to .part previously; finalize directly.
+            if (target.exists()) target.delete()
+            if (!part.renameTo(target)) {
+                part.copyTo(target, overwrite = true)
+                part.delete()
+            }
+            onBytes(asset.expectedBytes)
+            return
+        }
+
         var currentUrl = asset.url
         var redirects = 0
         var connection: HttpURLConnection? = null
+        var append = false
         try {
             while (redirects < 6) {
                 val conn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
                     connectTimeout = 20_000
                     readTimeout = 30_000
                     instanceFollowRedirects = false
+                    if (resumeFrom > 0L) setRequestProperty("Range", "bytes=$resumeFrom-")
                 }
                 val code = conn.responseCode
                 if (code in 300..399) {
@@ -132,21 +167,39 @@ class OfflineWhisperModelManager(context: Context) {
                     redirects++
                     continue
                 }
-                if (code != HttpURLConnection.HTTP_OK) {
+                if (code == 416) {
+                    // Range not satisfiable: discard partial file and retry from scratch once.
                     conn.disconnect()
-                    error("HTTP $code downloading ${asset.fileName}")
+                    part.delete()
+                    resumeFrom = 0L
+                    redirects++
+                    continue
                 }
-                connection = conn
-                break
+                if (code == HttpURLConnection.HTTP_PARTIAL && resumeFrom > 0L) {
+                    append = true
+                    connection = conn
+                    break
+                }
+                if (code == HttpURLConnection.HTTP_OK) {
+                    append = false
+                    resumeFrom = 0L
+                    connection = conn
+                    break
+                }
+                conn.disconnect()
+                error("HTTP $code downloading ${asset.fileName}")
             }
             val active = connection ?: error("Too many redirects downloading ${asset.fileName}")
             active.inputStream.use { input ->
-                FileOutputStream(part).use { output ->
+                FileOutputStream(part, append).use { output ->
                     val buffer = ByteArray(64 * 1024)
-                    var downloaded = 0L
+                    var downloaded = resumeFrom
                     var lastEmit = 0L
+                    onBytes(downloaded)
                     while (true) {
-                        if (cancelled.get()) throw CancellationException("Model download cancelled")
+                        if (cancelled.get()) {
+                            throw CancellationException("Model download cancelled")
+                        }
                         val read = input.read(buffer)
                         if (read < 0) break
                         output.write(buffer, 0, read)
@@ -160,17 +213,17 @@ class OfflineWhisperModelManager(context: Context) {
                     onBytes(downloaded)
                 }
             }
-            if (part.length() < (asset.expectedBytes * 0.9).toLong()) {
-                error("Download truncated for ${asset.fileName}")
+            if (part.length() < (asset.expectedBytes * 0.98).toLong()) {
+                error("Download paused early for ${asset.fileName}. Tap Download again to resume.")
             }
             if (target.exists()) target.delete()
             if (!part.renameTo(target)) {
                 part.copyTo(target, overwrite = true)
                 part.delete()
             }
-        } catch (t: Throwable) {
-            part.delete()
-            throw t
+        } catch (cancel: CancellationException) {
+            // Keep .part so user can resume later without losing progress.
+            throw cancel
         } finally {
             connection?.disconnect()
         }

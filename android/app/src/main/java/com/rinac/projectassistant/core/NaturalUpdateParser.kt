@@ -79,9 +79,10 @@ object NaturalUpdateParser {
     }
 }
 
-/** Extracts ONE real calendar date only; ambiguous ranges and multiple dates are not guessed. */
+/** Extracts ONE real calendar date; ambiguous ranges and multiple dates are not guessed. */
 object SpokenDateParser {
-    data class Result(val value: String?, val ambiguous: Boolean)
+    data class Result(val value: String?, val ambiguous: Boolean, val relativeDate: Boolean = false)
+    private val istZone = java.time.ZoneId.of("Asia/Kolkata")
     private val formatter = DateTimeFormatter.ofPattern("dd/MM/uuuu", Locale.ROOT)
     private val months = mapOf(
         "january" to 1, "jan" to 1, "जनवरी" to 1,
@@ -115,13 +116,51 @@ object SpokenDateParser {
         """|\b($monthsPattern)\s+\d{1,2}(?:st|nd|rd|th)?\s*(?:-|–|—|to|and|से|और)\s*\d{1,2}(?:st|nd|rd|th)?\b""" +
         """|\b\d{1,2}/\d{1,2}/20\d{2}\s*(?:-|–|—|to|and|से|और)\s*\d{1,2}/\d{1,2}/20\d{2}\b)"""
     )
+    private val weekdays = mapOf(
+        "monday" to java.time.DayOfWeek.MONDAY,
+        "tuesday" to java.time.DayOfWeek.TUESDAY,
+        "wednesday" to java.time.DayOfWeek.WEDNESDAY,
+        "thursday" to java.time.DayOfWeek.THURSDAY,
+        "friday" to java.time.DayOfWeek.FRIDAY,
+        "saturday" to java.time.DayOfWeek.SATURDAY,
+        "sunday" to java.time.DayOfWeek.SUNDAY
+    )
+    private val nextWeekdayRegex = Regex(
+        """(?iu)\bnext\s+(monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b"""
+    )
 
     private fun parseDayToken(raw: String): Int? {
         val cleaned = raw.lowercase(Locale.ROOT).replace(Regex("(?:st|nd|rd|th)$"), "")
         return cleaned.toIntOrNull() ?: days[cleaned]
     }
 
-    fun extract(text: String): Result {
+    private fun extractRelative(normalized: String, referenceDate: LocalDate): Result {
+        val matches = mutableSetOf<LocalDate>()
+        if (Regex("""(?iu)\b(?:day\s+after\s+tomorrow|parso)\b|परसों""").containsMatchIn(normalized)) {
+            matches += referenceDate.plusDays(2)
+        }
+        val withoutDayAfter = normalized.replace(Regex("""(?iu)\bday\s+after\s+tomorrow\b"""), " ")
+        if (Regex("""(?iu)\b(?:tomorrow|kal)\b|कल""").containsMatchIn(withoutDayAfter)) {
+            matches += referenceDate.plusDays(1)
+        }
+        if (Regex("""(?iu)\b(?:today|aaj)\b|आज""").containsMatchIn(withoutDayAfter)) {
+            matches += referenceDate
+        }
+        nextWeekdayRegex.findAll(withoutDayAfter).forEach { match ->
+            val target = weekdays[match.groupValues[1].lowercase(Locale.ROOT)] ?: return@forEach
+            val delta = ((target.value - referenceDate.dayOfWeek.value + 7) % 7).let {
+                if (it == 0) 7 else it
+            }
+            matches += referenceDate.plusDays(delta.toLong())
+        }
+        return when (matches.size) {
+            1 -> Result(matches.single().format(formatter), ambiguous = false, relativeDate = true)
+            0 -> Result(null, ambiguous = false)
+            else -> Result(null, ambiguous = true, relativeDate = true)
+        }
+    }
+
+    fun extract(text: String, referenceDate: LocalDate = LocalDate.now(istZone)): Result {
         val normalized = buildString {
             text.forEach { ch ->
                 append(if (ch in '०'..'९') ('0'.code + ch.code - '०'.code).toChar() else ch)
@@ -151,6 +190,9 @@ object SpokenDateParser {
             val m = months[it.groupValues[1].lowercase(Locale.ROOT)]
             val d = parseDayToken(it.groupValues[2])
             if (d == null || m == null) invalid = true else add(d, m, it.groupValues[3].toInt())
+        }
+        if (!invalid && dates.isEmpty()) {
+            return extractRelative(normalized, referenceDate)
         }
         val result = dates.singleOrNull()?.format(formatter)
         return Result(if (invalid) null else result, invalid || dates.size > 1)

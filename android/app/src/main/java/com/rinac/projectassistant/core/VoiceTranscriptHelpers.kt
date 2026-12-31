@@ -91,4 +91,42 @@ object VoiceTranscriptHelpers {
         }
         return result
     }
+
+    private val phoneticCorrections = listOf(
+        Regex("""(?i)\b(?:auris|aurus|horus|or\s+is)\b""") to "ORIS",
+        Regex("""(?i)\b(?:o\s+r\s+i\s+s)\b""") to "ORIS",
+        Regex("""(?i)\b(?:gts|jay\s+tee\s+ess|j\s+t\s+s)\b""") to "JTS",
+        Regex("""(?i)\b(?:p\s+s\s+s|pee\s+ess\s+ess)\b""") to "PSS",
+        Regex("""(?i)\b(?:b\s+o\s+q|be\s+okay|bee\s+oh\s+cue)\b""") to "BOQ",
+        Regex("""(?i)\b(?:pee\s+oh)\b""") to "PO",
+        Regex("""(?i)\b(?:puff\s+panel|puf\s+panel)\b""") to "PUF panel",
+        Regex("""(?i)\b(?:h\s+vac|h\s+v\s+a\s+c)\b""") to "HVAC"
+    )
+
+    /**
+     * Fixes frequent speech-engine misspellings of Rinac acronyms and restores
+     * canonical spacing/casing for known local project/client names.
+     */
+    fun correctDomainTerms(text: String, projectNames: List<String> = emptyList()): String {
+        var result = text
+        for ((pattern, replacement) in phoneticCorrections) {
+            result = pattern.replace(result, replacement)
+        }
+        val cleanedNames = projectNames
+            .map { it.replace(Regex("""(?i)^DEMO\s*[-–—:]\s*"""), "").trim() }
+            .filter { it.length >= 5 }
+            .distinctBy { it.lowercase(Locale.ROOT) }
+            .sortedByDescending { it.length }
+        for (canonical in cleanedNames) {
+            // Allow optional spaces inside camel/compound names (e.g. "North Star Pharma" -> "Northstar Pharma").
+            val compactPattern = canonical.replace(Regex("""\s+"""), "")
+                .map { Regex.escape(it.toString()) }
+                .joinToString("""\s*""")
+            if (compactPattern.isNotBlank()) {
+                val regex = Regex("""(?i)\b$compactPattern\b""")
+                result = regex.replace(result, Regex.escapeReplacement(canonical))
+            }
+        }
+        return result.replace(Regex("""\s+"""), " ").trim()
+    }
 }

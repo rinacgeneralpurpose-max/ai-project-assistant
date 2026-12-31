@@ -56,8 +56,22 @@ object WhisperAudioMath {
         """|♪+"""
     )
 
-    fun cleanTranscript(raw: String): String =
-        raw.replace(artifactRegex, " ")
+    private val hallucinationPhraseRegex = Regex(
+        """(?i)(?:\b(?:thank\s+you\s+for\s+watching|thanks\s+for\s+watching|please\s+subscribe|subscribe\s+to\s+(?:the|my|our)\s+channel|subtitles?\s+by\s+\S+|transcribed\s+by\s+\S+|www\.amara\.org|amara\.org)\b[.!]*)"""
+    )
+
+    private val repeatedWordRegex = Regex("""(?i)\b(\w+)(?:\s+\1){2,}\b""")
+    private val repeatedSentenceRegex = Regex("""(?i)([^.!?]{4,60}[.!?]?)(?:\s+\1){2,}""")
+
+    fun cleanTranscript(raw: String): String {
+        var text = raw
+            .replace(artifactRegex, " ")
+            .replace(hallucinationPhraseRegex, " ")
             .replace(Regex("""\s+"""), " ")
             .trim()
+        // Collapse Whisper greedy-decoding loops ("thank you. thank you. thank you.").
+        text = repeatedSentenceRegex.replace(text) { it.groupValues[1].trim() }
+        text = repeatedWordRegex.replace(text) { it.groupValues[1] }
+        return text.replace(Regex("""\s+"""), " ").trim()
+    }
 }
