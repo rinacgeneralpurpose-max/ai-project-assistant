@@ -29,7 +29,17 @@ class NaturalUpdateParserTest {
         assertTrue(SpokenDateParser.extract(
             "20 December 2026 then 21 December 2026").ambiguous)
         assertNull(SpokenDateParser.extract("31 February 2026").value)
-        assertNull(SpokenDateParser.extract("tomorrow").value)
+        assertNull(SpokenDateParser.extract("someday soon").value)
+    }
+    @Test fun resolvesRelativeDatesAgainstReferenceDate() {
+        val thursday = java.time.LocalDate.of(2026, 12, 31)
+        val tomorrow = SpokenDateParser.extract("Follow up tomorrow", thursday)
+        assertEquals("01/01/2027", tomorrow.value)
+        assertTrue(tomorrow.relativeDate)
+        assertEquals("31/12/2026", SpokenDateParser.extract("Meeting aaj", thursday).value)
+        assertEquals("02/01/2027", SpokenDateParser.extract("Site visit parso", thursday).value)
+        assertEquals("04/01/2027", SpokenDateParser.extract("Call next Monday", thursday).value)
+        assertTrue(SpokenDateParser.extract("Call tomorrow or today", thursday).ambiguous)
     }
     @Test fun recognizesCompletionWithoutFakingField() {
         val update = NaturalUpdateParser.parse(

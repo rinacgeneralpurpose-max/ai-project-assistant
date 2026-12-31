@@ -62,6 +62,9 @@ class ExtendedVoiceCapture(private val activity: Activity) : RecognitionListener
     override var onComplete: (String) -> Unit = {}
     override var onFailure: (String) -> Unit = {}
 
+    override fun currentTranscript(): String =
+        listOf(accumulator.text, ui.partial).filter { it.isNotBlank() }.joinToString(" ").trim()
+
     private fun createRecognizer() {
         releaseRecognizer()
         speechRecognizer = SpeechRecognizer.createSpeechRecognizer(activity).apply {

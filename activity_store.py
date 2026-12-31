@@ -81,10 +81,30 @@ def _select(cursor, submission_id, *, lock=False):
     return _record(cursor.fetchone())
 
 
+_POOLS = {}
+
+
+def _get_pool(dsn):
+    pool = _POOLS.get(dsn)
+    if pool is None:
+        from psycopg_pool import ConnectionPool
+        pool = ConnectionPool(
+            conninfo=dsn,
+            min_size=1,
+            max_size=6,
+            timeout=5,
+            kwargs={"connect_timeout": 5, "autocommit": True},
+            open=True,
+        )
+        _POOLS[dsn] = pool
+    return pool
+
+
 class ActivityStore:
     def __init__(self, dsn, *, connect=None):
         if not isinstance(dsn, str) or not dsn:
             raise RuntimeError("Dedicated activity database URL not configured")
+        self._custom_connect = connect is not None
         if connect is None:
             import psycopg
             connect = psycopg.connect
@@ -92,6 +112,11 @@ class ActivityStore:
         self._connect = connect
 
     def connection(self):
+        if not self._custom_connect:
+            try:
+                return _get_pool(self._dsn).connection()
+            except ImportError:
+                pass
         return self._connect(self._dsn, connect_timeout=5, autocommit=True)
 
     def lookup_idempotency(self, *, requester_sub, idempotency_key, digest):

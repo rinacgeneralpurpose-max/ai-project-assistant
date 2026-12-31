@@ -87,6 +87,10 @@ fun BlueConceptDashboard(
     status: String,
     feedback: String,
     onRecord: () -> Unit,
+    onRecordForProject: (String) -> Unit,
+    draftAvailable: Boolean,
+    onResumeDraft: () -> Unit,
+    onDismissDraft: () -> Unit,
     onLoadDemos: () -> Unit,
     onReminderTime: () -> Unit,
     onReminderToggle: () -> Unit,
@@ -248,6 +252,37 @@ fun BlueConceptDashboard(
                                 }
                             }
                         }
+                        if (draftAvailable) {
+                            item {
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = Color(0xFFFFF8E1),
+                                    border = BorderStroke(1.dp, Color(0xFFFFD54F))
+                                ) {
+                                    Row(
+                                        Modifier.fillMaxWidth().padding(12.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Column(Modifier.weight(1f)) {
+                                            Text(
+                                                "Interrupted voice draft saved",
+                                                color = NavyBlue,
+                                                fontWeight = FontWeight.Bold,
+                                                style = MaterialTheme.typography.bodySmall
+                                            )
+                                            Text(
+                                                "Tap Resume to review what was captured before switching apps.",
+                                                color = Muted,
+                                                style = MaterialTheme.typography.labelSmall
+                                            )
+                                        }
+                                        TextButton(onClick = onDismissDraft) { Text("Discard") }
+                                        Button(onClick = onResumeDraft) { Text("Resume") }
+                                    }
+                                }
+                            }
+                        }
                         items(visibleProjects, key = { it.id }) { project ->
                             BlueConceptProjectCard(
                                 project = project,
@@ -255,7 +290,7 @@ fun BlueConceptDashboard(
                                 updates = updates.filter { it.projectId == project.id },
                                 onCompleteTask = onCompleteTask,
                                 onCompleteStage = onCompleteStage,
-                                onRecord = onRecord
+                                onRecord = { onRecordForProject(project.id) }
                             )
                         }
                     }
@@ -299,7 +334,7 @@ fun BlueConceptDashboard(
                                     }
                                     OutlinedButton(
                                         onClick = {
-                                            if (isGated) onRecord()
+                                            if (isGated) onRecordForProject(task.projectId)
                                             else selectedTask = task
                                         },
                                         border = BorderStroke(1.dp, BrandBlue)
@@ -409,7 +444,12 @@ fun BlueConceptDashboard(
                                                     selected = whisperTier == tier,
                                                     onClick = { onWhisperTier(tier) },
                                                     enabled = !whisperDownloading,
-                                                    label = { Text("${tier.displayName} (${tier.approxSizeLabel})") }
+                                                    label = {
+                                                        Text(
+                                                            "${tier.displayName.removePrefix("Whisper ")} (${tier.approxSizeLabel})",
+                                                            maxLines = 1
+                                                        )
+                                                    }
                                                 )
                                             }
                                         }

@@ -12,23 +12,14 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.result.contract.ActivityResultContracts.CreateDocument
 import androidx.activity.result.contract.ActivityResultContracts.OpenDocument
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.background
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Mic
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.Lifecycle
@@ -56,6 +47,7 @@ internal val RinacGreen = Color(0xFF007EC5)
 private fun ProjectAssistantApp(vm: MainViewModel = viewModel()) {
     val context = LocalContext.current
     val activity = context as Activity
+    val haptics = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     val projects by vm.projects.collectAsState()
     val allTasks by vm.allTasks.collectAsState()
@@ -70,6 +62,9 @@ private fun ProjectAssistantApp(vm: MainViewModel = viewModel()) {
     var translating by remember { mutableStateOf(false) }
     var feedback by rememberSaveable { mutableStateOf("") }
     var recognitionLanguage by rememberSaveable { mutableStateOf("hi-IN") }
+    var preselectedProjectId by rememberSaveable { mutableStateOf<String?>(null) }
+    var interruptedDraft by rememberSaveable { mutableStateOf("") }
+    var interruptedDraftProjectId by rememberSaveable { mutableStateOf<String?>(null) }
     var voiceEngine by remember { mutableStateOf(VoiceEnginePrefs.engine(context)) }
     var whisperTier by remember { mutableStateOf(VoiceEnginePrefs.whisperTier(context)) }
     val modelManager = remember(context) { OfflineWhisperModelManager(context) }
@@ -90,15 +85,29 @@ private fun ProjectAssistantApp(vm: MainViewModel = viewModel()) {
     val usingWhisper = voiceEngine == VoiceEngine.WHISPER && whisperModelReady
     val activeRecorder: VoiceCaptureController = if (usingWhisper) whisperRecorder else androidRecorder
 
+    // Preload Offline Whisper + Silero VAD in the background so recording starts instantly.
+    LaunchedEffect(voiceEngine, whisperTier, whisperModelReady, recognitionLanguage) {
+        if (voiceEngine == VoiceEngine.WHISPER && whisperModelReady) {
+            whisperRecorder.prewarm(whisperTier, recognitionLanguage)
+        }
+    }
+
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(androidRecorder, whisperRecorder, lifecycleOwner) {
         LocalMorningReminders.ensureScheduled(context)
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_STOP && showRecorder) {
+                val partial = activeRecorder.currentTranscript()
+                if (partial.isNotBlank()) {
+                    interruptedDraft = partial
+                    interruptedDraftProjectId = preselectedProjectId
+                    feedback = "Voice capture paused; partial transcript saved as a recoverable draft."
+                } else {
+                    feedback = "Voice capture stopped when the app left the foreground."
+                }
                 androidRecorder.cancel()
                 whisperRecorder.cancel()
                 showRecorder = false
-                feedback = "Voice capture stopped when the app left the foreground."
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -114,9 +123,11 @@ private fun ProjectAssistantApp(vm: MainViewModel = viewModel()) {
         rawSpeech = raw
         translating = true
         feedback = ""
+        val knownNames = projects.flatMap { listOf(it.client, it.name) }
         EnglishTranscriptConverter.convert(raw) { translated, error ->
             translating = false
-            englishText = translated ?: raw
+            val baseText = translated ?: raw
+            englishText = VoiceTranscriptHelpers.correctDomainTerms(baseText, knownNames)
             translationWarning = if (translated == null)
                 "English translation unavailable. Original speech is shown; verify before saving. " +
                     (error ?: "") else ""
@@ -144,36 +155,43 @@ private fun ProjectAssistantApp(vm: MainViewModel = viewModel()) {
         feedback = reason
     }
 
-    fun beginRecording() {
+    fun beginRecording(targetProjectId: String? = preselectedProjectId) {
         if (showRecorder || translating) return
+        preselectedProjectId = targetProjectId
         rawSpeech = ""
         englishText = ""
         translationWarning = ""
         feedback = ""
+        val knownNames = projects.flatMap { listOf(it.client, it.name) }
         if (voiceEngine == VoiceEngine.WHISPER) {
             if (!modelManager.isReady(whisperTier)) {
                 whisperModelReady = false
                 feedback = "${whisperTier.displayName} is not downloaded yet. Open More → Voice preferences to download it (or switch to Android Speech)."
                 return
             }
-            if (whisperRecorder.begin(whisperTier, recognitionLanguage)) showRecorder = true
+            if (whisperRecorder.begin(whisperTier, recognitionLanguage, knownNames)) {
+                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                showRecorder = true
+            }
         } else {
-            val vocabulary = VoiceTranscriptHelpers.cleanBiasingVocabulary(
-                projects.flatMap { listOf(it.client, it.name) }
-            )
-            if (androidRecorder.begin(recognitionLanguage, vocabulary)) showRecorder = true
+            val vocabulary = VoiceTranscriptHelpers.cleanBiasingVocabulary(knownNames)
+            if (androidRecorder.begin(recognitionLanguage, vocabulary)) {
+                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                showRecorder = true
+            }
         }
     }
 
     val microphonePermission = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
-        if (granted) beginRecording()
+        if (granted) beginRecording(preselectedProjectId)
         else feedback = "Microphone permission denied. Use Type update instead."
     }
-    fun requestRecording() {
+    fun requestRecording(targetProjectId: String? = null) {
+        preselectedProjectId = targetProjectId
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
-            PackageManager.PERMISSION_GRANTED) beginRecording()
+            PackageManager.PERMISSION_GRANTED) beginRecording(targetProjectId)
         else microphonePermission.launch(Manifest.permission.RECORD_AUDIO)
     }
 
@@ -251,7 +269,23 @@ private fun ProjectAssistantApp(vm: MainViewModel = viewModel()) {
             onDeviceSpeechAvailable = onDeviceSpeechAvailable,
             status = databaseStatus,
             feedback = feedback,
-            onRecord = { requestRecording() },
+            onRecord = { requestRecording(null) },
+            onRecordForProject = { projectId -> requestRecording(projectId) },
+            draftAvailable = interruptedDraft.isNotBlank(),
+            onResumeDraft = {
+                rawSpeech = interruptedDraft
+                englishText = interruptedDraft
+                preselectedProjectId = interruptedDraftProjectId
+                translationWarning = "Resumed from an interrupted recording. Please review before saving."
+                interruptedDraft = ""
+                interruptedDraftProjectId = null
+                showReview = true
+            },
+            onDismissDraft = {
+                interruptedDraft = ""
+                interruptedDraftProjectId = null
+                feedback = "Interrupted voice draft discarded."
+            },
             onLoadDemos = { confirmSampleData = true },
             onReminderTime = {
                 val (hour, minute) = LocalMorningReminders.configuredTime(context)
@@ -372,7 +406,10 @@ private fun ProjectAssistantApp(vm: MainViewModel = viewModel()) {
         if (showRecorder) {
             VoiceCapturePanel(
                 recorder = activeRecorder,
-                onStop = { activeRecorder.finish() },
+                onStop = {
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    activeRecorder.finish()
+                },
                 onCancel = { activeRecorder.cancel(); showRecorder = false },
                 isOfflineWhisper = usingWhisper
             )
@@ -385,14 +422,16 @@ private fun ProjectAssistantApp(vm: MainViewModel = viewModel()) {
                 translationWarning = translationWarning,
                 projects = projects,
                 tasks = allTasks,
+                preselectedProjectId = preselectedProjectId,
                 onCancel = { showReview = false },
                 onRetake = {
                     showReview = false
-                    requestRecording()
+                    requestRecording(preselectedProjectId)
                 },
                 onSave = { projectId, newName ->
                     vm.saveUpdate(englishText, projectId, newName, rawSpeech = rawSpeech)
                     showReview = false
+                    preselectedProjectId = null
                     feedback = "Update submitted to local storage."
                 }
             )

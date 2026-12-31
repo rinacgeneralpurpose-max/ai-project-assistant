@@ -23,6 +23,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.rinac.projectassistant.core.KnownProject
 import com.rinac.projectassistant.core.NaturalUpdateParser
+import com.rinac.projectassistant.core.SpokenDateParser
 import com.rinac.projectassistant.core.SalesWorkflow
 import com.rinac.projectassistant.core.LocalGuidance
 import com.rinac.projectassistant.core.StructuredFields
@@ -343,6 +344,7 @@ fun ProjectUpdateReview(
     translationWarning: String,
     projects: List<ProjectRow>,
     tasks: List<TaskRow>,
+    preselectedProjectId: String? = null,
     onCancel: () -> Unit,
     onRetake: () -> Unit,
     onSave: (String?, String?) -> Unit
@@ -352,7 +354,9 @@ fun ProjectUpdateReview(
             KnownProject(it.id, it.client, it.name)
         })
     }
-    var selectedId by rememberSaveable { mutableStateOf("") }
+    var selectedId by rememberSaveable(preselectedProjectId) {
+        mutableStateOf(preselectedProjectId.orEmpty())
+    }
     var chooseExisting by remember { mutableStateOf(false) }
     var createNew by rememberSaveable { mutableStateOf(false) }
     var proposedName by rememberSaveable { mutableStateOf("") }
@@ -469,7 +473,16 @@ fun ProjectUpdateReview(
                         color = MaterialTheme.colorScheme.error)
                 }
                 if (parsed.nextAction != null) Text("Next action: " + parsed.nextAction)
-                if (parsed.dueDate != null) Text("Date mentioned: " + parsed.dueDate)
+                if (parsed.dueDate != null) {
+                    val isRelative = remember(english) {
+                        SpokenDateParser.extract(english).relativeDate
+                    }
+                    Text(
+                        "Date mentioned: ${parsed.dueDate}" +
+                            if (isRelative) " (resolved from relative date — please verify)" else "",
+                        color = if (isRelative) RinacGreen else MaterialTheme.colorScheme.onSurface
+                    )
+                }
                 Text("Nothing is saved until you confirm. All project data stays on this phone.",
                     style = MaterialTheme.typography.labelSmall, color = Subdued)
             }
