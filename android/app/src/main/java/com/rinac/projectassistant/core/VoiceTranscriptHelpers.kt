@@ -123,7 +123,7 @@ object VoiceTranscriptHelpers {
                 .map { Regex.escape(it.toString()) }
                 .joinToString("""\s*""")
             if (compactPattern.isNotBlank()) {
-                val regex = Regex("""(?i)\b$compactPattern\b""")
+                val regex = Regex("""(?i)(?<![\p{L}\p{N}_])$compactPattern(?![\p{L}\p{N}_])""")
                 result = regex.replace(result, Regex.escapeReplacement(canonical))
             }
         }
