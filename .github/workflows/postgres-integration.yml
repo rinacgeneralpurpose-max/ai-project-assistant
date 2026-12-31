@@ -33,7 +33,7 @@ jobs:
       TEST_DATABASE_URL: postgresql://integration:integration_only_ci@localhost:5432/approval_test
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
       - name: Python 3.11
         uses: actions/setup-python@v5
         with:
